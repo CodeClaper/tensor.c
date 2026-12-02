@@ -1,0 +1,165 @@
+# -----------------------------------------------------------------------------
+# Compiled sources and native artifacts
+# -----------------------------------------------------------------------------
+*.o
+*.obj
+*.lo
+*.slo
+*.a
+*.la
+*.lai
+*.lib
+*.so
+*.so.*
+*.dylib
+*.dll
+*.dll.a
+*.exe
+*.out
+*.elf
+*.app
+*.wasm
+
+# Build directories
+bin/
+obj/
+lib/
+build/
+out/
+dist/
+
+# Debug symbols and crash dumps
+*.dSYM/
+*.pdb
+*.ilk
+*.map
+*.core
+core
+vgcore.*
+
+# -----------------------------------------------------------------------------
+# Build systems
+# -----------------------------------------------------------------------------
+
+# CMake
+CMakeCache.txt
+CMakeFiles/
+CMakeScripts/
+cmake_install.cmake
+cmake_uninstall.cmake
+install_manifest.txt
+CTestTestfile.cmake
+Testing/
+compile_commands.json
+cmake-build-*/
+CMakeUserPresets.json
+
+# Make
+*.d
+.deps/
+.libs/
+.dirstamp
+
+# Autotools
+autom4te.cache/
+config.log
+config.status
+stamp-h1
+Makefile.in
+aclocal.m4
+
+# Meson
+meson-logs/
+meson-private/
+meson-dist/
+meson-info/
+build.ninja
+.ninja_deps
+.ninja_log
+
+# Ninja
+*.ninja
+
+# -----------------------------------------------------------------------------
+# Test, coverage, and profiling output
+# -----------------------------------------------------------------------------
+*.gcda
+*.gcno
+*.gcov
+*.lcov
+coverage/
+test-results/
+*.profraw
+*.profdata
+*.prof
+perf.data
+perf.data.old
+callgrind.out.*
+massif.out.*
+cachegrind.out.*
+
+# Sanitizer output
+*.asan
+*.tsan
+*.msan
+sanitizer-report.*
+
+# -----------------------------------------------------------------------------
+# Backend-specific build output
+# -----------------------------------------------------------------------------
+
+# CUDA
+*.cubin
+*.fatbin
+*.ptx
+*.sass
+
+# Metal
+*.metallib
+*.air
+
+# -----------------------------------------------------------------------------
+# Editors and IDEs
+# -----------------------------------------------------------------------------
+.vscode/
+.idea/
+*.swp
+*.swo
+*.swn
+*~
+.*.kate-swp
+.kdev4/
+*.kdev4
+.cproject
+.project
+.settings/
+.cache/
+tags
+TAGS
+cscope.*
+
+# -----------------------------------------------------------------------------
+# OS metadata
+# -----------------------------------------------------------------------------
+.DS_Store
+._*
+.Spotlight-V100
+.Trashes
+Thumbs.db
+desktop.ini
+
+# -----------------------------------------------------------------------------
+# Local environment and machine-specific files
+# -----------------------------------------------------------------------------
+.env
+.env.*
+*.local
+*.user
+*.suo
+*.userprefs
+
+# Dependency managers / vendored build output
+vcpkg_installed/
+conanbuildinfo.*
+conaninfo.txt
+graph_info.json
