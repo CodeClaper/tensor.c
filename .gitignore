@@ -83,6 +83,11 @@ build.ninja
 # -----------------------------------------------------------------------------
 # Test, coverage, and profiling output
 # -----------------------------------------------------------------------------
+# Minunit test binaries (compiled from test_*.c)
+tests/minunit/test_*
+!tests/minunit/test_*.c
+!tests/minunit/test_*.h
+
 *.gcda
 *.gcno
 *.gcov
