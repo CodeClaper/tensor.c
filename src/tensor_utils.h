@@ -2,7 +2,6 @@
 #define __TENSOR_UTILS_H__
 
 #include "tensor.h"
-#include <cstdint>
 #include <stdint.h>
 
 /* Get dtype name. */
