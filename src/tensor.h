@@ -1,4 +1,8 @@
+#ifndef __TENSOR_H__
+#define __TENSOR_H__
+
 #include <stddef.h>
+#include <stdbool.h>
 #include "def.h"
 
 typedef enum DType {
@@ -43,6 +47,9 @@ typedef struct Tensor{
     DType dtype;            // Data type of each element.
     bool is_contiguous;     // Whether elements are stored in contiguous memory order.
     bool requireds_grad;    // Whether gradient tracking is enabled.
+    bool is_view;           // Wheter tensor is view.
     struct Tensor *grad;    // Accumulated gradient w.r.t. this tensor.
     void *grade_fn;         // Backward function used for autograd.
 } Tensor;
+
+#endif
