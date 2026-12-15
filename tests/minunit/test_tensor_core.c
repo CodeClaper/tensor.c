@@ -1,5 +1,6 @@
 #include "minunit.h"
 #include "tensor_core.h"
+#include "tensor_view.h"
 
 MU_TEST(test_tensor_create_1d) {
     i64 shape[] = {3};
@@ -107,6 +108,118 @@ MU_TEST(test_tensor_create_invalid) {
     mu_check(tensor_create(FLOAT32, 1, (i64[]){-1}) == NULL);
 }
 
+MU_TEST(test_tensor_is_contiguous_0d) {
+    Tensor *t = tensor_create(FLOAT32, 0, NULL);
+
+    mu_check(t != NULL);
+    mu_check(tensor_is_contiguous(t));
+
+    tensor_free(t);
+}
+
+MU_TEST(test_tensor_is_contiguous_1d) {
+    i64 shape[] = {5};
+    Tensor *t = tensor_create(FLOAT32, 1, shape);
+
+    mu_check(t != NULL);
+    mu_check(tensor_is_contiguous(t));
+
+    tensor_free(t);
+}
+
+MU_TEST(test_tensor_is_contiguous_2d) {
+    i64 shape[] = {2, 3};
+    Tensor *t = tensor_create(FLOAT32, 2, shape);
+
+    mu_check(t != NULL);
+    mu_check(tensor_is_contiguous(t));
+
+    tensor_free(t);
+}
+
+MU_TEST(test_tensor_is_contiguous_3d) {
+    i64 shape[] = {2, 3, 4};
+    Tensor *t = tensor_create(FLOAT32, 3, shape);
+
+    mu_check(t != NULL);
+    mu_check(tensor_is_contiguous(t));
+
+    tensor_free(t);
+}
+
+MU_TEST(test_tensor_is_contiguous_non_contiguous) {
+    i64 shape[] = {2, 3};
+    Tensor *t = tensor_create(FLOAT32, 2, shape);
+
+    mu_check(t != NULL);
+    t->stride[0] = 1;
+    t->stride[1] = 2;
+    mu_check(!tensor_is_contiguous(t));
+
+    tensor_free(t);
+}
+
+MU_TEST(test_tensor_is_contiguous_singleton_skip) {
+    i64 shape[] = {2, 1, 3};
+    Tensor *t = tensor_create(FLOAT32, 3, shape);
+
+    mu_check(t != NULL);
+    t->stride[1] = 42;
+    mu_check(tensor_is_contiguous(t));
+
+    tensor_free(t);
+}
+
+MU_TEST(test_tensor_is_contiguous_after_transpose) {
+    i64 shape[] = {2, 3};
+    Tensor *t = tensor_create(FLOAT32, 2, shape);
+    Tensor *v = tensor_transpose(t, 0, 1);
+
+    mu_check(v != NULL);
+    mu_check(!tensor_is_contiguous(v));
+    mu_check(tensor_is_contiguous(t));
+
+    tensor_free(v);
+    tensor_free(t);
+}
+
+MU_TEST(test_tensor_is_contiguous_after_transpose_singleton) {
+    i64 shape[] = {1, 3};
+    Tensor *t = tensor_create(FLOAT32, 2, shape);
+    Tensor *v = tensor_transpose(t, 0, 1);
+
+    mu_check(v != NULL);
+    mu_check(tensor_is_contiguous(v));
+
+    tensor_free(v);
+    tensor_free(t);
+}
+
+MU_TEST(test_tensor_is_contiguous_after_transpose_same_dim) {
+    i64 shape[] = {2, 3};
+    Tensor *t = tensor_create(FLOAT32, 2, shape);
+    Tensor *v = tensor_transpose(t, 1, 1);
+
+    mu_check(v != NULL);
+    mu_check(tensor_is_contiguous(v));
+
+    tensor_free(v);
+    tensor_free(t);
+}
+
+MU_TEST(test_tensor_is_contiguous_after_transpose_3d) {
+    i64 shape[] = {2, 3, 4};
+    Tensor *t = tensor_create(FLOAT32, 3, shape);
+    Tensor *v = tensor_transpose(t, 0, 2);
+
+    mu_check(v != NULL);
+    mu_check(!tensor_is_contiguous(v));
+    mu_check(tensor_is_contiguous(t));
+
+    tensor_free(v);
+    tensor_free(t);
+}
+
 MU_TEST_SUITE(test_suite) {
     MU_RUN_TEST(test_tensor_create_1d);
     MU_RUN_TEST(test_tensor_create_2d);
@@ -115,6 +228,16 @@ MU_TEST_SUITE(test_suite) {
     MU_RUN_TEST(test_tensor_create_6d);
     MU_RUN_TEST(test_tensor_create_8d);
     MU_RUN_TEST(test_tensor_create_invalid);
+    MU_RUN_TEST(test_tensor_is_contiguous_0d);
+    MU_RUN_TEST(test_tensor_is_contiguous_1d);
+    MU_RUN_TEST(test_tensor_is_contiguous_2d);
+    MU_RUN_TEST(test_tensor_is_contiguous_3d);
+    MU_RUN_TEST(test_tensor_is_contiguous_non_contiguous);
+    MU_RUN_TEST(test_tensor_is_contiguous_singleton_skip);
+    MU_RUN_TEST(test_tensor_is_contiguous_after_transpose);
+    MU_RUN_TEST(test_tensor_is_contiguous_after_transpose_singleton);
+    MU_RUN_TEST(test_tensor_is_contiguous_after_transpose_same_dim);
+    MU_RUN_TEST(test_tensor_is_contiguous_after_transpose_3d);
 }
 
 int main(void) {
