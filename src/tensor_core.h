@@ -1,4 +1,6 @@
 #include "tensor.h"
+#include <stdbool.h>
 
 Tensor *tensor_create(DType dtype, i64 ndim, i64 *shape);
 void tensor_free(Tensor *tensor);
+bool tensor_is_contiguous(Tensor *tensor);

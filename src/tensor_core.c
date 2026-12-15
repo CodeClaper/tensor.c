@@ -113,3 +113,13 @@ void tensor_free(Tensor *tensor) {
 
     free(tensor);
 }
+
+bool tensor_is_contiguous(Tensor *tensor) {
+    i64 expeceted = 1;
+    for (i64 i = tensor->ndim - 1; i >= 0; --i) {
+        if (tensor->shape[i] == 1) continue;
+        if (tensor->stride[i] != expeceted) return false;
+        expeceted *= tensor->shape[i];
+    }
+    return true;
+}
