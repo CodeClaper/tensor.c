@@ -4,7 +4,53 @@
 #include "tensor_view.h"
 #include "tensor.h"
 #include "tensor_core.h"
+#include "tensor_utils.h"
 
+static void copy_strided_to_contiguous(const Tensor *src, Tensor *dst, size_t ele_size) {
+    if (src->numel == 0 || ele_size == 0) return;
+
+    const char *src_base = (const char *)src->storage->data_ptr;
+    char *dst_base = (char *)dst->storage->data_ptr;
+
+    if (src->ndim == 0) {
+        memcpy(dst_base, src_base + src->offset * ele_size, ele_size);
+        return;
+    }
+
+    i64 coords[TENSOR_MAX_DIM] = {0};
+    size_t src_elem = src->offset;
+
+    for (size_t i = 0; i < src->numel; i++) {
+        memcpy(dst_base + i * ele_size,
+               src_base + src_elem * ele_size,
+               ele_size);
+
+        for (i64 d = src->ndim - 1; d >= 0; d--) {
+            coords[d]++;
+            src_elem += (size_t)src->stride[d];
+            if (coords[d] < src->shape[d]) break;
+            coords[d] = 0;
+            src_elem -= (size_t)src->stride[d] * (size_t)src->shape[d];
+        }
+    }
+}
+
+Tensor *tensor_contiguous(Tensor *tensor) {
+    if (!tensor || !tensor->storage) return NULL;
+    if (tensor_is_contiguous(tensor)) return tensor;
+
+    Tensor *view = tensor_create(tensor->dtype, tensor->ndim, tensor->shape);
+    if (!view) return NULL;
+
+    size_t ele_size = dtype_size(tensor->dtype);
+    if (ele_size == 0) {
+        tensor_free(view);
+        return NULL;
+    }
+
+    copy_strided_to_contiguous(tensor, view, ele_size);
+    return view;
+}
 
 Tensor *tensor_reshape(Tensor *tensor, i64 new_ndim, i64 *new_shape) {
     return NULL;
