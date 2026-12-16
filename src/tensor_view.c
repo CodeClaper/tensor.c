@@ -10,19 +10,20 @@ static void copy_strided_to_contiguous(Tensor *src, Tensor *dst, size_t ele_size
     if (src->numel == 0 || ele_size == 0) return;
 
     char *dst_base = (char *)dst->storage->data_ptr;
-    i64 indices[TENSOR_MAX_DIM];
+    i64 indices[TENSOR_MAX_DIM] = {0};
 
     for (size_t i = 0; i < src->numel; i++) {
-        size_t remain = i;
-        for (i64 d = src->ndim - 1; d >= 0; d--) {
-            indices[d] = (i64)(remain % (size_t)src->shape[d]);
-            remain /= (size_t)src->shape[d];
-        }
-
         const void *src_ptr = tensor_get_ptr(src, indices);
         if (!src_ptr) return;
 
-        memcpy(dst_base + i * ele_size, src_ptr, ele_size); }
+        memcpy(dst_base + i * ele_size, src_ptr, ele_size);
+
+        for (i64 d = src->ndim - 1; d >= 0; d--) {
+            indices[d]++;
+            if (indices[d] < src->shape[d]) break;
+            indices[d] = 0;
+        }
+    }
 }
 
 Tensor *tensor_contiguous(Tensor *tensor) {
