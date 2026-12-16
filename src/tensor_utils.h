@@ -1,11 +1,10 @@
 #ifndef __TENSOR_UTILS_H__
 #define __TENSOR_UTILS_H__
-
-#include "tensor.h"
 #include <stdint.h>
+#include "tensor.h"
 
 /* Get dtype name. */
-static const char *dtype_name(DType dtype) {
+static char *dtype_name(DType dtype) {
     switch (dtype) {
         case FLOAT32:   return "float32";
         case FLOAT16:   return "float16";
@@ -19,7 +18,7 @@ static const char *dtype_name(DType dtype) {
 }
 
 /* Get bytes of dtype element. */
-static const size_t dtype_size(DType dtype) {
+static size_t dtype_size(DType dtype) {
     switch (dtype) {
         case FLOAT32:   return sizeof(float);
         case FLOAT16:   return sizeof(u16);
