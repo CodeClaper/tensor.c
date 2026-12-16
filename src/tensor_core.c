@@ -123,3 +123,20 @@ bool tensor_is_contiguous(Tensor *tensor) {
     }
     return true;
 }
+
+void *tensor_get_ptr(Tensor *tensor, i64 *indices) {
+    if (!tensor || !tensor->storage || !tensor->storage->data_ptr) return NULL;
+    if (tensor->ndim > 0 && !indices) return NULL;
+
+    size_t ele_size = dtype_size(tensor->dtype);
+    if (ele_size == 0) return NULL;
+
+    size_t element_offset = 0;
+    for (i64 i = 0; i < tensor->ndim; ++i) {
+        if (indices[i] < 0 || indices[i] >= tensor->shape[i]) return NULL;
+        element_offset += (size_t)indices[i] * (size_t)tensor->stride[i];
+    }
+
+    return (char *)tensor->storage->data_ptr +
+           (tensor->offset + element_offset) * ele_size;
+}
