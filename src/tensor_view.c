@@ -6,33 +6,23 @@
 #include "tensor_core.h"
 #include "tensor_utils.h"
 
-static void copy_strided_to_contiguous(const Tensor *src, Tensor *dst, size_t ele_size) {
+static void copy_strided_to_contiguous(Tensor *src, Tensor *dst, size_t ele_size) {
     if (src->numel == 0 || ele_size == 0) return;
 
-    const char *src_base = (const char *)src->storage->data_ptr;
     char *dst_base = (char *)dst->storage->data_ptr;
-
-    if (src->ndim == 0) {
-        memcpy(dst_base, src_base + src->offset * ele_size, ele_size);
-        return;
-    }
-
-    i64 coords[TENSOR_MAX_DIM] = {0};
-    size_t src_elem = src->offset;
+    i64 indices[TENSOR_MAX_DIM];
 
     for (size_t i = 0; i < src->numel; i++) {
-        memcpy(dst_base + i * ele_size,
-               src_base + src_elem * ele_size,
-               ele_size);
-
+        size_t remain = i;
         for (i64 d = src->ndim - 1; d >= 0; d--) {
-            coords[d]++;
-            src_elem += (size_t)src->stride[d];
-            if (coords[d] < src->shape[d]) break;
-            coords[d] = 0;
-            src_elem -= (size_t)src->stride[d] * (size_t)src->shape[d];
+            indices[d] = (i64)(remain % (size_t)src->shape[d]);
+            remain /= (size_t)src->shape[d];
         }
-    }
+
+        const void *src_ptr = tensor_get_ptr(src, indices);
+        if (!src_ptr) return;
+
+        memcpy(dst_base + i * ele_size, src_ptr, ele_size); }
 }
 
 Tensor *tensor_contiguous(Tensor *tensor) {
