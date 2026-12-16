@@ -1,8 +1,8 @@
 #include <stddef.h>
 #include <stdlib.h>
 #include <string.h>
-#include "tensor_view.h"
 #include "tensor.h"
+#include "tensor_view.h"
 #include "tensor_core.h"
 #include "tensor_utils.h"
 
