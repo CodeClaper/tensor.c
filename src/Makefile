@@ -1,8 +1,8 @@
-# Builds the tensor.c static library.
+# Builds the tensor.c static and shared libraries.
 #
 # Usage:
-#   make          # build libtensor.a
-#   make clean    # remove objects, dependencies and the archive
+#   make          # build libtensor.a and libtensor.so
+#   make clean    # remove objects, dependencies and archives
 
 CC       ?= cc
 AR       ?= ar
@@ -11,22 +11,26 @@ CPPFLAGS ?= -I.
 LDFLAGS  ?=
 LDLIBS   ?= -lm
 
-LIB  := libtensor.a
-SRCS := $(wildcard *.c)
-OBJS := $(SRCS:.c=.o)
-DEPS := $(OBJS:.o=.d)
+LIB    := libtensor.a
+LIB_SO := libtensor.so
+SRCS   := $(wildcard *.c)
+OBJS   := $(SRCS:.c=.o)
+DEPS   := $(OBJS:.o=.d)
 
 .PHONY: all clean
 
-all: $(LIB)
+all: $(LIB) $(LIB_SO)
 
 $(LIB): $(OBJS)
 	$(AR) rcs $@ $^
+
+$(LIB_SO): $(SRCS)
+	$(CC) $(CPPFLAGS) $(CFLAGS) -fPIC -shared $^ -o $@ $(LDLIBS)
 
 %.o: %.c
 	$(CC) $(CPPFLAGS) $(CFLAGS) -MMD -MP -c $< -o $@
 
 clean:
-	$(RM) $(OBJS) $(DEPS) $(LIB)
+	$(RM) $(OBJS) $(DEPS) $(LIB) $(LIB_SO)
 
 -include $(DEPS)

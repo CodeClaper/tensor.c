@@ -88,6 +88,10 @@ tests/minunit/test_*
 !tests/minunit/test_*.c
 !tests/minunit/test_*.h
 
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
 *.gcda
 *.gcno
 *.gcov
