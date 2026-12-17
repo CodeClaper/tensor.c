@@ -265,6 +265,106 @@ MU_TEST(test_tensor_create_zeros_invalid) {
     mu_check(tensor_create_zeros((DType)999, 1, shape) == NULL);
 }
 
+MU_TEST(test_tensor_create_ones_float32) {
+    i64 shape[] = {2, 3};
+    Tensor *t = tensor_create_ones(FLOAT32, 2, shape);
+
+    mu_check(t != NULL);
+    mu_assert_int_eq(2, (int)t->ndim);
+    mu_assert_int_eq(6, (int)t->numel);
+    mu_assert_int_eq(FLOAT32, (int)t->dtype);
+    mu_assert_int_eq(2, (int)t->shape[0]);
+    mu_assert_int_eq(3, (int)t->shape[1]);
+    mu_check(t->storage != NULL);
+    mu_check(t->storage->data_ptr != NULL);
+    mu_check(t->is_contiguous);
+
+    float *data = (float *)t->storage->data_ptr;
+    for (i64 i = 0; i < 6; ++i) {
+        mu_assert_double_eq(1.0, (double)data[i]);
+    }
+
+    tensor_free(t);
+}
+
+MU_TEST(test_tensor_create_ones_dtypes) {
+    i64 shape[] = {4};
+
+    Tensor *f32 = tensor_create_ones(FLOAT32, 1, shape);
+    mu_check(f32 != NULL);
+    for (i64 i = 0; i < 4; ++i) {
+        mu_assert_double_eq(1.0, (double)((float *)f32->storage->data_ptr)[i]);
+    }
+    tensor_free(f32);
+
+    Tensor *f16 = tensor_create_ones(FLOAT16, 1, shape);
+    mu_check(f16 != NULL);
+    for (i64 i = 0; i < 4; ++i) {
+        mu_assert_int_eq(0x3c00, (int)((u16 *)f16->storage->data_ptr)[i]);
+    }
+    tensor_free(f16);
+
+    Tensor *bf16 = tensor_create_ones(BFLOAT16, 1, shape);
+    mu_check(bf16 != NULL);
+    for (i64 i = 0; i < 4; ++i) {
+        mu_assert_int_eq(0x3f80, (int)((u16 *)bf16->storage->data_ptr)[i]);
+    }
+    tensor_free(bf16);
+
+    Tensor *i64t = tensor_create_ones(INT64, 1, shape);
+    mu_check(i64t != NULL);
+    for (i64 i = 0; i < 4; ++i) {
+        mu_assert_int_eq(1, (int)((i64 *)i64t->storage->data_ptr)[i]);
+    }
+    tensor_free(i64t);
+
+    Tensor *i32t = tensor_create_ones(INT32, 1, shape);
+    mu_check(i32t != NULL);
+    for (i64 i = 0; i < 4; ++i) {
+        mu_assert_int_eq(1, (int)((i32 *)i32t->storage->data_ptr)[i]);
+    }
+    tensor_free(i32t);
+
+    Tensor *i8t = tensor_create_ones(INT8, 1, shape);
+    mu_check(i8t != NULL);
+    for (i64 i = 0; i < 4; ++i) {
+        mu_assert_int_eq(1, (int)((i8 *)i8t->storage->data_ptr)[i]);
+    }
+    tensor_free(i8t);
+
+    Tensor *b = tensor_create_ones(BOOL, 1, shape);
+    mu_check(b != NULL);
+    for (i64 i = 0; i < 4; ++i) {
+        mu_check(((bool *)b->storage->data_ptr)[i]);
+    }
+    tensor_free(b);
+}
+
+MU_TEST(test_tensor_create_ones_scalar_and_empty) {
+    Tensor *scalar = tensor_create_ones(FLOAT32, 0, NULL);
+    mu_check(scalar != NULL);
+    mu_assert_int_eq(0, (int)scalar->ndim);
+    mu_assert_int_eq(1, (int)scalar->numel);
+    mu_assert_double_eq(1.0, (double)*(float *)scalar->storage->data_ptr);
+    tensor_free(scalar);
+
+    i64 empty_shape[] = {0, 3};
+    Tensor *empty = tensor_create_ones(INT32, 2, empty_shape);
+    mu_check(empty != NULL);
+    mu_assert_int_eq(0, (int)empty->numel);
+    tensor_free(empty);
+}
+
+MU_TEST(test_tensor_create_ones_invalid) {
+    i64 shape[] = {2, 3};
+
+    mu_check(tensor_create_ones(FLOAT32, -1, shape) == NULL);
+    mu_check(tensor_create_ones(FLOAT32, TENSOR_MAX_DIM + 1, shape) == NULL);
+    mu_check(tensor_create_ones(FLOAT32, 1, NULL) == NULL);
+    mu_check(tensor_create_ones(FLOAT32, 1, (i64[]){-1}) == NULL);
+    mu_check(tensor_create_ones((DType)999, 1, shape) == NULL);
+}
+
 MU_TEST(test_tensor_is_contiguous_0d) {
     Tensor *t = tensor_create(FLOAT32, 0, NULL);
 
@@ -562,6 +662,10 @@ MU_TEST_SUITE(test_suite) {
     MU_RUN_TEST(test_tensor_create_zeros_dtypes);
     MU_RUN_TEST(test_tensor_create_zeros_scalar_and_empty);
     MU_RUN_TEST(test_tensor_create_zeros_invalid);
+    MU_RUN_TEST(test_tensor_create_ones_float32);
+    MU_RUN_TEST(test_tensor_create_ones_dtypes);
+    MU_RUN_TEST(test_tensor_create_ones_scalar_and_empty);
+    MU_RUN_TEST(test_tensor_create_ones_invalid);
     MU_RUN_TEST(test_tensor_is_contiguous_0d);
     MU_RUN_TEST(test_tensor_is_contiguous_1d);
     MU_RUN_TEST(test_tensor_is_contiguous_2d);
