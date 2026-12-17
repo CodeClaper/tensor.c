@@ -99,7 +99,7 @@ static inline u16 float_to_bf16(float value) {
 }
 
 
-static float f16_to_float(u16 h) {
+static inline float f16_to_float(u16 h) {
     u32 sign = (u32)(h & 0x8000u) << 16;
     u32 exp = (h >> 10) & 0x1fu;
     u32 mant = h & 0x3ffu;
@@ -128,7 +128,7 @@ static float f16_to_float(u16 h) {
     return value;
 }
 
- static float bf16_to_float(u16 h) {
+static inline float bf16_to_float(u16 h) {
     u32 bits = (u32)h << 16;
     float value;
     memcpy(&value, &bits, sizeof(value));
