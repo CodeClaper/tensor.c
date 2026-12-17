@@ -118,6 +118,16 @@ Tensor *tensor_create_randn(DType dtype, i64 ndim, i64 *shape) {
     return tensor;
 }
 
+
+Tensor *tensor_create_zeros(DType dtype, i64 ndim, i64 *shape) {
+    Tensor *tensor = tensor_create(dtype, ndim, shape);
+    if (!tensor) return NULL;
+    if (tensor->storage->data_ptr && tensor->storage->bytes > 0) 
+        memset(tensor->storage->data_ptr, 0, tensor->storage->bytes);
+
+    return tensor;
+}
+
 void tensor_free(Tensor *tensor) {
     if (!tensor) return;
 
