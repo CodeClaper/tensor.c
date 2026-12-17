@@ -36,9 +36,8 @@ static TensorStatus tensor_binary_op(Tensor **out, Tensor *a, Tensor *b, TensorO
     if (a->device.type != CPU || b->device.type != CPU) return TENSOR_ERR_UNSUPPORTED;
 
     if (a->ndim != b->ndim) return TENSOR_ERR_SHAPE_MISMATCH;
-    for (i64 i = 0; i < a->ndim; ++i) {
+    for (i64 i = 0; i < a->ndim; ++i) 
         if (a->shape[i] != b->shape[i]) return TENSOR_ERR_SHAPE_MISMATCH;
-    }
     if (a->numel != b->numel) return TENSOR_ERR_SHAPE_MISMATCH;
 
     bool a_contiguous = false;
@@ -52,9 +51,7 @@ static TensorStatus tensor_binary_op(Tensor **out, Tensor *a, Tensor *b, TensorO
     size_t ele_size = dtype_size(a->dtype);
     if (ele_size == 0) return TENSOR_ERR_UNSUPPORTED;
 
-    if (a->numel > 0 && (!a->storage->data_ptr || !b->storage->data_ptr)) {
-        return TENSOR_ERR_NULL_PTR;
-    }
+    if (a->numel > 0 && (!a->storage->data_ptr || !b->storage->data_ptr)) return TENSOR_ERR_NULL_PTR;
 
     Tensor *result = NULL;
     status = tensor_create(&result, a->dtype, a->ndim, a->shape);
