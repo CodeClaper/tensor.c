@@ -108,6 +108,94 @@ MU_TEST(test_tensor_create_invalid) {
     mu_check(tensor_create(FLOAT32, 1, (i64[]){-1}) == NULL);
 }
 
+MU_TEST(test_tensor_create_randn_float32) {
+    i64 shape[] = {2, 3};
+    Tensor *t = tensor_create_randn(FLOAT32, 2, shape);
+
+    mu_check(t != NULL);
+    mu_assert_int_eq(2, (int)t->ndim);
+    mu_assert_int_eq(6, (int)t->numel);
+    mu_assert_int_eq(FLOAT32, (int)t->dtype);
+    mu_check(t->storage != NULL);
+    mu_check(t->storage->data_ptr != NULL);
+    mu_check(t->is_contiguous);
+
+    float *data = (float *)t->storage->data_ptr;
+    bool varies = false;
+    for (i64 i = 0; i < 6; ++i) {
+        mu_check(isfinite(data[i]));
+        if (i > 0 && data[i] != data[0]) varies = true;
+    }
+    mu_check(varies);
+
+    tensor_free(t);
+}
+
+MU_TEST(test_tensor_create_randn_distribution) {
+    i64 n = 10000;
+    i64 shape[] = {n};
+    Tensor *t = tensor_create_randn(FLOAT32, 1, shape);
+    mu_check(t != NULL);
+
+    float *data = (float *)t->storage->data_ptr;
+    double sum = 0.0;
+    double sum_sq = 0.0;
+    bool all_finite = true;
+    for (i64 i = 0; i < n; ++i) {
+        if (!isfinite(data[i])) all_finite = false;
+        sum += data[i];
+        sum_sq += (double)data[i] * (double)data[i];
+    }
+    mu_check(all_finite);
+
+    double mean = sum / (double)n;
+    double var = sum_sq / (double)n - mean * mean;
+    mu_check(fabs(mean) < 0.1);
+    mu_check(fabs(var - 1.0) < 0.2);
+
+    tensor_free(t);
+}
+
+MU_TEST(test_tensor_create_randn_dtypes) {
+    i64 shape[] = {2, 2};
+
+    Tensor *f16 = tensor_create_randn(FLOAT16, 2, shape);
+    mu_check(f16 != NULL);
+    mu_assert_int_eq(2, (int)f16->ndim);
+    mu_assert_int_eq(4, (int)f16->numel);
+    mu_assert_int_eq(FLOAT16, (int)f16->dtype);
+    tensor_free(f16);
+
+    Tensor *bf16 = tensor_create_randn(BFLOAT16, 2, shape);
+    mu_check(bf16 != NULL);
+    mu_assert_int_eq(4, (int)bf16->numel);
+    mu_assert_int_eq(BFLOAT16, (int)bf16->dtype);
+    tensor_free(bf16);
+
+    Tensor *scalar = tensor_create_randn(FLOAT32, 0, NULL);
+    mu_check(scalar != NULL);
+    mu_assert_int_eq(1, (int)scalar->numel);
+    mu_check(isfinite(*(float *)scalar->storage->data_ptr));
+    tensor_free(scalar);
+
+    i64 empty_shape[] = {0, 3};
+    Tensor *empty = tensor_create_randn(FLOAT32, 2, empty_shape);
+    mu_check(empty != NULL);
+    mu_assert_int_eq(0, (int)empty->numel);
+    tensor_free(empty);
+}
+
+MU_TEST(test_tensor_create_randn_invalid) {
+    i64 shape[] = {2, 3};
+
+    mu_check(tensor_create_randn(INT32, 2, shape) == NULL);
+    mu_check(tensor_create_randn(INT64, 2, shape) == NULL);
+    mu_check(tensor_create_randn(FLOAT32, -1, shape) == NULL);
+    mu_check(tensor_create_randn(FLOAT32, TENSOR_MAX_DIM + 1, shape) == NULL);
+    mu_check(tensor_create_randn(FLOAT32, 1, NULL) == NULL);
+    mu_check(tensor_create_randn(FLOAT32, 1, (i64[]){-1}) == NULL);
+}
+
 MU_TEST(test_tensor_is_contiguous_0d) {
     Tensor *t = tensor_create(FLOAT32, 0, NULL);
 
@@ -397,6 +485,10 @@ MU_TEST_SUITE(test_suite) {
     MU_RUN_TEST(test_tensor_create_6d);
     MU_RUN_TEST(test_tensor_create_8d);
     MU_RUN_TEST(test_tensor_create_invalid);
+    MU_RUN_TEST(test_tensor_create_randn_float32);
+    MU_RUN_TEST(test_tensor_create_randn_distribution);
+    MU_RUN_TEST(test_tensor_create_randn_dtypes);
+    MU_RUN_TEST(test_tensor_create_randn_invalid);
     MU_RUN_TEST(test_tensor_is_contiguous_0d);
     MU_RUN_TEST(test_tensor_is_contiguous_1d);
     MU_RUN_TEST(test_tensor_is_contiguous_2d);
