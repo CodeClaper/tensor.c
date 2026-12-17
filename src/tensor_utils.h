@@ -1,10 +1,13 @@
 #ifndef __TENSOR_UTILS_H__
 #define __TENSOR_UTILS_H__
 #include <stdint.h>
+#include <stdlib.h>
+#include <string.h>
+#include <math.h>
 #include "tensor.h"
 
 /* Get dtype name. */
-static char *dtype_name(DType dtype) {
+static inline char *dtype_name(DType dtype) {
     switch (dtype) {
         case FLOAT32:   return "float32";
         case FLOAT16:   return "float16";
@@ -18,7 +21,7 @@ static char *dtype_name(DType dtype) {
 }
 
 /* Get bytes of dtype element. */
-static size_t dtype_size(DType dtype) {
+static inline size_t dtype_size(DType dtype) {
     switch (dtype) {
         case FLOAT32:   return sizeof(float);
         case FLOAT16:   return sizeof(u16);
@@ -29,6 +32,70 @@ static size_t dtype_size(DType dtype) {
         case BOOL:      return sizeof(bool);
         default:        return 0;
     }
+}
+
+static inline double rand_uniform(void) {
+    return ((double)rand() + 0.5) / ((double)RAND_MAX + 1.0);
+}
+
+static inline double rand_normal(void) {
+    double u1 = rand_uniform();
+    double u2 = rand_uniform();
+    return sqrt(-2.0 * log(u1)) * cos(2.0 * 3.14159265358979323846 * u2);
+}
+
+static inline u16 float_to_f16(float value) {
+    u32 bits;
+    memcpy(&bits, &value, sizeof(bits));
+
+    u32 sign = (bits >> 16) & 0x8000u;
+    i32 exp = (i32)((bits >> 23) & 0xffu);
+    u32 mant = bits & 0x7fffffu;
+
+    if (exp == 0xff) {
+        if (mant != 0) return (u16)(sign | 0x7e00u);
+        return (u16)(sign | 0x7c00u);
+    }
+
+    i32 new_exp = exp - 127 + 15;
+    if (new_exp >= 31) return (u16)(sign | 0x7c00u);
+
+    if (new_exp <= 0) {
+        if (new_exp < -10) return (u16)sign;
+        mant |= 0x800000u;
+        i32 shift = 14 - new_exp;
+        u32 half_mant = mant >> shift;
+        u32 rem = mant & ((1u << shift) - 1u);
+        u32 halfway = 1u << (shift - 1);
+        if (rem > halfway || (rem == halfway && (half_mant & 1u))) {
+            half_mant++;
+        }
+        return (u16)(sign | half_mant);
+    }
+
+    u32 half_mant = mant >> 13;
+    u32 rem = mant & 0x1fffu;
+    if (rem > 0x1000u || (rem == 0x1000u && (half_mant & 1u))) {
+        half_mant++;
+        if (half_mant == 0x400u) {
+            half_mant = 0;
+            new_exp++;
+        }
+    }
+    if (new_exp >= 31) return (u16)(sign | 0x7c00u);
+
+    return (u16)(sign | ((u32)new_exp << 10) | half_mant);
+}
+
+static inline u16 float_to_bf16(float value) {
+    u32 bits;
+    memcpy(&bits, &value, sizeof(bits));
+
+    if ((bits & 0x7fffffffu) > 0x7f800000u) {
+        return (u16)((bits >> 16) | 0x0040u);
+    }
+    u32 rounding = 0x7fffu + ((bits >> 16) & 1u);
+    return (u16)((bits + rounding) >> 16);
 }
 
 #endif

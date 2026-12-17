@@ -2,6 +2,7 @@
 #include "tensor.h"
 #include "tensor_utils.h"
 #include <stddef.h>
+#include <stdint.h>
 #include <string.h>
 #include <stdlib.h>
 
@@ -85,6 +86,32 @@ Tensor *tensor_create(DType dtype, i64 ndim, i64 *shape) {
         tensor->stride[ndim - 1] = 1;
         for (i64 i = ndim - 2; i >= 0; --i) {
             tensor->stride[i] = tensor->stride[i + 1] * tensor->shape[i + 1];
+        }
+    }
+
+    return tensor;
+}
+
+
+Tensor *tensor_create_randn(DType dtype, i64 ndim, i64 *shape) {
+    if (dtype != FLOAT32 && dtype != FLOAT16 && dtype != BFLOAT16) return NULL;
+
+    Tensor *tensor = tensor_create(dtype, ndim, shape);
+    if (!tensor) return NULL;
+
+    for (size_t i = 0; i < tensor->numel; ++i) {
+        float value = (float)rand_normal();
+        switch (dtype) {
+            case FLOAT32:
+                ((float *)tensor->storage->data_ptr)[i] = value;
+                break;
+            case FLOAT16:
+                ((u16 *)tensor->storage->data_ptr)[i] = float_to_f16(value);
+                break;
+            case BFLOAT16:
+                ((u16 *)tensor->storage->data_ptr)[i] = float_to_bf16(value);
+                break;
+            default: return NULL;
         }
     }
 
