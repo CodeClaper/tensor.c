@@ -9,18 +9,30 @@ A small, dependency-free tensor library written in pure C.
 - Common data types: `float32`, `float16`, `bfloat16`, `int64`, `int32`, `int8`, and `bool`
 - Tensor creation: `tensor_create`, `tensor_create_zeros`, `tensor_create_ones`, `tensor_create_randn`
 - Indexed element access with `tensor_get_ptr` and `tensor_set_ptr`
+- Elementwise arithmetic operations: `tensor_add`, `tensor_sub`, `tensor_mul`, `tensor_div`
 - Views and layout operations: `tensor_view`, `tensor_transpose`, `tensor_contiguous`
 - Contiguity checks with `tensor_is_contiguous`
 - Tensor inspection with `tensor_print_info` and `tensor_print_data`
 - Consistent error reporting via `TensorStatus`
 - Standard C library only — no external dependencies
 
+## Modules
+
+| Module | Header | Supported methods |
+| --- | --- | --- |
+| core | `tensor_core.h` | `tensor_create`, `tensor_create_randn`, `tensor_create_zeros`, `tensor_create_ones`, `tensor_free`, `tensor_is_contiguous`, `tensor_get_ptr`, `tensor_set_ptr` |
+| io | `tensor_io.h` | `tensor_print_info`, `tensor_print_data` |
+| ops | `tensorce_ops.h` | `tensor_add`, `tensor_sub`, `tensor_mul`, `tensor_div` |
+| views | `tensor_view.h` | `tensor_contiguous`, `tensor_view`, `tensor_transpose` |
+
 ## Status
 
 Early development. Core tensor creation, storage, element access, printing, and
-basic view operations are implemented. Elementwise arithmetic, broadcasting,
-matrix multiplication, reductions, and additional view operations (reshape,
-permute, squeeze, unsqueeze) are planned but not yet implemented.
+elementwise arithmetic (`add`, `sub`, `mul`, `div`) are implemented, along with
+`tensor_view`, `tensor_transpose`, and `tensor_contiguous`. `tensor_create_randn`
+supports floating-point dtypes only. Broadcasting, matrix multiplication,
+reductions, and the remaining view operations (`tensor_reshape`, `tensor_permute`,
+`tensor_squeeze`, `tensor_unsqueeze`) are declared but not yet implemented.
 
 ## Build
 
