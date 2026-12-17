@@ -6,6 +6,24 @@
 #include "def.h"
 
 #define TENSOR_MAX_DIM 8
+typedef enum {
+    TENSOR_OK = 0,               // Operation succeeded (by convention 0 means no error)
+
+    TENSOR_ERR_NULL_PTR,         // A NULL pointer was passed (e.g. t or t->data is NULL)
+    TENSOR_ERR_OUT_OF_MEMORY,    // Memory allocation failed (malloc / aligned_alloc returned NULL)
+
+    // --- Metadata and dimension validation errors ---
+    TENSOR_ERR_INVALID_DIM,      // Invalid dimension argument (e.g. ndim <= 0, axis out of range, or array index out of bounds)
+    TENSOR_ERR_SHAPE_MISMATCH,   // Shape mismatch (e.g. adding tensors of different shapes, misaligned inner dimensions in matmul, or reshape with unequal total element count)
+    TENSOR_ERR_DTYPE_MISMATCH,   // Data type mismatch (e.g. calling an int32 interface on a float32 tensor, or two tensors with different dtypes)
+
+    // --- Memory layout and hardware support errors ---
+    TENSOR_ERR_NOT_CONTIGUOUS,   // Non-contiguous memory (an op or view requiring contiguous memory received a transposed/sliced non-contiguous tensor)
+    TENSOR_ERR_UNSUPPORTED,      // Unsupported operation, data type, or hardware device (e.g. passing DEVICE_CUDA to a CPU op)
+
+    // --- File I/O errors (used when serializing/saving/loading) ---
+    TENSOR_ERR_IO_FAILED         // Failed to open, read, or write a file
+} TensorStatus;
 
 typedef enum DType {
     FLOAT32,
