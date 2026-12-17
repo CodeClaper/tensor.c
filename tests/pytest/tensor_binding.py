@@ -124,6 +124,19 @@ lib.tensor_is_contiguous.argtypes = [
 ]
 lib.tensor_is_contiguous.restype = ctypes.c_int
 
+for _fn in (
+    lib.tensor_add,
+    lib.tensor_sub,
+    lib.tensor_mul,
+    lib.tensor_div,
+):
+    _fn.argtypes = [
+        ctypes.POINTER(ctypes.POINTER(Tensor)),
+        ctypes.POINTER(Tensor),
+        ctypes.POINTER(Tensor),
+    ]
+    _fn.restype = ctypes.c_int
+
 
 def make_shape_array(shape):
     shape = tuple(int(d) for d in shape)
@@ -284,6 +297,24 @@ class CTensor:
         )
         check_status(status, "tensor_transpose")
         return CTensor(ptr)
+
+    def _binary_op(self, fn, name, other):
+        ptr = ctypes.POINTER(Tensor)()
+        status = fn(ctypes.byref(ptr), self.ptr, other.ptr)
+        check_status(status, name)
+        return CTensor(ptr)
+
+    def add(self, other):
+        return self._binary_op(lib.tensor_add, "tensor_add", other)
+
+    def sub(self, other):
+        return self._binary_op(lib.tensor_sub, "tensor_sub", other)
+
+    def mul(self, other):
+        return self._binary_op(lib.tensor_mul, "tensor_mul", other)
+
+    def div(self, other):
+        return self._binary_op(lib.tensor_div, "tensor_div", other)
 
     def to_numpy(self, copy=True):
         t = self.ptr.contents
