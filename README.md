@@ -4,47 +4,83 @@ A small, dependency-free tensor library written in pure C.
 
 ## Features
 
-- N-dimensional tensors with dynamic shapes
-- Elementwise arithmetic and broadcasting
-- Matrix multiplication, transpose, reshape, and slicing
-- Reductions such as sum, mean, min, and max
-- Common data types: `float32`, `float64`, `int32`, and `int64`
-- Contiguous, row-major memory layout
+- N-dimensional tensors with dynamic shapes (up to `TENSOR_MAX_DIM`, currently 8)
+- Contiguous, row-major memory layout with shared, reference-counted storage
+- Common data types: `float32`, `float16`, `bfloat16`, `int64`, `int32`, `int8`, and `bool`
+- Tensor creation: `tensor_create`, `tensor_create_zeros`, `tensor_create_randn`
+- Indexed element access with `tensor_get_ptr` and `tensor_set_ptr`
+- Views and layout operations: `tensor_view`, `tensor_transpose`, `tensor_contiguous`
+- Contiguity checks with `tensor_is_contiguous`
+- Tensor inspection with `tensor_print_info` and `tensor_print_data`
 - Standard C library only — no external dependencies
 
 ## Status
 
-Early development. The API and implementation are being built out.
+Early development. Core tensor creation, storage, element access, printing, and
+basic view operations are implemented. Elementwise arithmetic, broadcasting,
+matrix multiplication, reductions, and additional view operations (reshape,
+permute, squeeze, unsqueeze) are planned but not yet implemented.
 
 ## Build
 
-Compile the library together with your program:
+Build the static and shared libraries:
 
 ```sh
-cc -std=c11 -O2 main.c tensor.c -o main -lm
+make
+```
+
+This produces `src/libtensor.a` and `src/libtensor.so`.
+
+To compile an example, run:
+
+```sh
+make -C examples run
+```
+
+Or compile your own program against the library:
+
+```sh
+cc -std=c11 -O2 -Isrc your_program.c src/libtensor.a -o your_program -lm
 ```
 
 ## Example
 
 ```c
 #include <stdio.h>
-#include "tensor.h"
+#include "tensor_core.h"
+#include "tensor_io.h"
+#include "tensor_view.h"
 
 int main(void) {
-    size_t shape[] = {2, 3};
+    i64 shape[] = {2, 3};
 
-    tensor *a = tensor_zeros(2, shape, TENSOR_F32);
-    tensor *b = tensor_ones(2, shape, TENSOR_F32);
-    tensor *c = tensor_add(a, b);
+    Tensor *a = tensor_create_zeros(FLOAT32, 2, shape);
+    Tensor *b = tensor_create_randn(FLOAT32, 2, shape);
+    Tensor *t = tensor_transpose(b, 0, 1);
 
-    tensor_print(c);
+    tensor_print_data(a);
+    tensor_print_data(b);
+    tensor_print_data(t);
 
-    tensor_free(a);
+    tensor_free(t);
     tensor_free(b);
-    tensor_free(c);
+    tensor_free(a);
     return 0;
 }
 ```
+
+See `examples/main.c` for a complete runnable demo.
+
+## Tests
+
+Run the C and Python test suites:
+
+```sh
+make test
+```
+
+The C tests use minunit (`tests/minunit`); the Python tests use pytest and NumPy
+(`tests/pytest`).
 
 ## License
 
