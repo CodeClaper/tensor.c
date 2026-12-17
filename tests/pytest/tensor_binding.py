@@ -72,8 +72,35 @@ lib.tensor_create.argtypes = [
 ]
 lib.tensor_create.restype = ctypes.c_int
 
+for _fn in (
+    lib.tensor_create_randn,
+    lib.tensor_create_zeros,
+    lib.tensor_create_ones,
+):
+    _fn.argtypes = [
+        ctypes.POINTER(ctypes.POINTER(Tensor)),
+        ctypes.c_int,
+        ctypes.c_int64,
+        ctypes.POINTER(ctypes.c_int64),
+    ]
+    _fn.restype = ctypes.c_int
+
 lib.tensor_free.argtypes = [ctypes.POINTER(Tensor)]
 lib.tensor_free.restype = None
+
+lib.tensor_get_ptr.argtypes = [
+    ctypes.POINTER(Tensor),
+    ctypes.POINTER(ctypes.c_int64),
+    ctypes.POINTER(ctypes.c_void_p),
+]
+lib.tensor_get_ptr.restype = ctypes.c_int
+
+lib.tensor_set_ptr.argtypes = [
+    ctypes.POINTER(Tensor),
+    ctypes.POINTER(ctypes.c_int64),
+    ctypes.c_void_p,
+]
+lib.tensor_set_ptr.restype = ctypes.c_int
 
 lib.tensor_view.argtypes = [
     ctypes.POINTER(ctypes.POINTER(Tensor)),
@@ -119,9 +146,11 @@ class CTensor:
     @classmethod
     def from_numpy(cls, array, dtype=FLOAT32):
         np_dtype = np.dtype(DTYPE_TO_NP[dtype])
-        arr = np.ascontiguousarray(array)
+        arr = np.asarray(array)
         if arr.dtype != np_dtype:
-            arr = np.ascontiguousarray(arr.astype(np_dtype))
+            arr = arr.astype(np_dtype)
+        if not arr.flags["C_CONTIGUOUS"]:
+            arr = np.ascontiguousarray(arr)
         shape = tuple(int(d) for d in arr.shape)
         ptr = ctypes.POINTER(Tensor)()
         status = lib.tensor_create(
@@ -132,6 +161,28 @@ class CTensor:
         if arr.nbytes:
             ctypes.memmove(tensor.storage_data_ptr, arr.ctypes.data, arr.nbytes)
         return tensor
+
+    @classmethod
+    def _create(cls, fn, name, shape, dtype):
+        shape = tuple(int(d) for d in shape)
+        ptr = ctypes.POINTER(Tensor)()
+        status = fn(
+            ctypes.byref(ptr), dtype, len(shape), make_shape_array(shape)
+        )
+        check_status(status, name)
+        return cls(ptr)
+
+    @classmethod
+    def zeros(cls, shape, dtype=FLOAT32):
+        return cls._create(lib.tensor_create_zeros, "tensor_create_zeros", shape, dtype)
+
+    @classmethod
+    def ones(cls, shape, dtype=FLOAT32):
+        return cls._create(lib.tensor_create_ones, "tensor_create_ones", shape, dtype)
+
+    @classmethod
+    def randn(cls, shape, dtype=FLOAT32):
+        return cls._create(lib.tensor_create_randn, "tensor_create_randn", shape, dtype)
 
     @property
     def ndim(self):
@@ -181,6 +232,38 @@ class CTensor:
     @property
     def storage_ref_count(self):
         return int(self.ptr.contents.storage.contents.ref_count)
+
+    @property
+    def storage_bytes(self):
+        return int(self.ptr.contents.storage.contents.bytes)
+
+    @property
+    def requires_grad(self):
+        return bool(self.ptr.contents.requires_grad)
+
+    def get_ptr(self, indices=None):
+        indices = () if indices is None else tuple(int(i) for i in indices)
+        out = ctypes.c_void_p()
+        status = lib.tensor_get_ptr(
+            self.ptr, make_shape_array(indices), ctypes.byref(out)
+        )
+        check_status(status, "tensor_get_ptr")
+        return int(out.value or 0)
+
+    def set_ptr(self, indices, value):
+        indices = () if indices is None else tuple(int(i) for i in indices)
+        np_dtype = np.dtype(DTYPE_TO_NP[self.dtype])
+        if isinstance(value, (bytes, bytearray)):
+            raw = bytes(value)
+        else:
+            raw = np.array(value, dtype=np_dtype).tobytes()
+        buf = ctypes.create_string_buffer(raw, len(raw))
+        status = lib.tensor_set_ptr(
+            self.ptr,
+            make_shape_array(indices),
+            ctypes.cast(buf, ctypes.c_void_p),
+        )
+        check_status(status, "tensor_set_ptr")
 
     def view(self, new_shape):
         new_shape = tuple(int(d) for d in new_shape)
