@@ -8,6 +8,7 @@ import torch
 from tensor_binding import (
     CTensor,
     FLOAT32,
+    Tensor,
     lib,
     make_shape_array,
 )
@@ -180,7 +181,10 @@ def test_performance_view_vs_torch():
     torch_iters = 20000
 
     def c_op():
-        v = lib.tensor_view(ct.ptr, len(new_shape), c_shape)
+        v = ctypes.POINTER(Tensor)()
+        status = lib.tensor_view(ctypes.byref(v), ct.ptr, len(new_shape), c_shape)
+        if status != 0:
+            raise RuntimeError(f"tensor_view failed with status {status}")
         lib.tensor_free(v)
 
     def torch_op():
@@ -205,7 +209,10 @@ def test_performance_transpose_vs_torch():
     ct, tt = make_tensors(shape)
 
     def c_op():
-        v = lib.tensor_transpose(ct.ptr, 0, 1)
+        v = ctypes.POINTER(Tensor)()
+        status = lib.tensor_transpose(ctypes.byref(v), ct.ptr, 0, 1)
+        if status != 0:
+            raise RuntimeError(f"tensor_transpose failed with status {status}")
         lib.tensor_free(v)
 
     def torch_op():

@@ -25,30 +25,37 @@ static void aligned_free(void *ptr) {
 #endif
 }
 
-Tensor *tensor_create(DType dtype, i64 ndim, i64 *shape) {
-    if (ndim < 0 || ndim > TENSOR_MAX_DIM) return NULL;
-    if (ndim > 0 && shape == NULL) return NULL;
+TensorStatus tensor_create(Tensor **out, DType dtype, i64 ndim, i64 *shape) {
+    if (!out) return TENSOR_ERR_NULL_PTR;
+    *out = NULL;
+
+    if (ndim < 0 || ndim > TENSOR_MAX_DIM) return TENSOR_ERR_INVALID_DIM;
+    if (ndim > 0 && shape == NULL) return TENSOR_ERR_NULL_PTR;
 
     size_t ele_size = dtype_size(dtype);
-    if (ele_size == 0) return NULL;
+    if (ele_size == 0) return TENSOR_ERR_UNSUPPORTED;
 
     /* Compute the number of elements, guarding against overflow. */
     size_t numel = 1;
     for (i64 i = 0; i < ndim; ++i) {
-        if (shape[i] < 0) return NULL;
-        if (shape[i] != 0 && numel > SIZE_MAX / (size_t)shape[i]) return NULL;
+        if (shape[i] < 0) return TENSOR_ERR_INVALID_DIM;
+        if (shape[i] != 0 && numel > SIZE_MAX / (size_t)shape[i]) {
+            return TENSOR_ERR_INVALID_DIM;
+        }
         numel *= (size_t)shape[i];
     }
-    if (numel != 0 && ele_size > SIZE_MAX / numel) return NULL;
+    if (numel != 0 && ele_size > SIZE_MAX / numel) {
+        return TENSOR_ERR_INVALID_DIM;
+    }
     size_t bytes = numel * ele_size;
 
     Tensor *tensor = (Tensor *) calloc(1, sizeof(Tensor));
-    if (!tensor) return NULL;
+    if (!tensor) return TENSOR_ERR_OUT_OF_MEMORY;
 
     Storage *storage = (Storage *) calloc(1, sizeof(Storage));
     if (!storage) {
         free(tensor);
-        return NULL;
+        return TENSOR_ERR_OUT_OF_MEMORY;
     }
 
     void *data = NULL;
@@ -57,7 +64,7 @@ Tensor *tensor_create(DType dtype, i64 ndim, i64 *shape) {
         if (!data) {
             free(storage);
             free(tensor);
-            return NULL;
+            return TENSOR_ERR_OUT_OF_MEMORY;
         }
     }
 
@@ -89,15 +96,21 @@ Tensor *tensor_create(DType dtype, i64 ndim, i64 *shape) {
         }
     }
 
-    return tensor;
+    *out = tensor;
+    return TENSOR_OK;
 }
 
 
-Tensor *tensor_create_randn(DType dtype, i64 ndim, i64 *shape) {
-    if (dtype != FLOAT32 && dtype != FLOAT16 && dtype != BFLOAT16) return NULL;
+TensorStatus tensor_create_randn(Tensor **out, DType dtype, i64 ndim, i64 *shape) {
+    if (!out) return TENSOR_ERR_NULL_PTR;
+    *out = NULL;
+    if (dtype != FLOAT32 && dtype != FLOAT16 && dtype != BFLOAT16) {
+        return TENSOR_ERR_UNSUPPORTED;
+    }
 
-    Tensor *tensor = tensor_create(dtype, ndim, shape);
-    if (!tensor) return NULL;
+    Tensor *tensor = NULL;
+    TensorStatus status = tensor_create(&tensor, dtype, ndim, shape);
+    if (status != TENSOR_OK) return status;
 
     for (size_t i = 0; i < tensor->numel; ++i) {
         float value = (float)rand_normal();
@@ -111,32 +124,45 @@ Tensor *tensor_create_randn(DType dtype, i64 ndim, i64 *shape) {
             case BFLOAT16:
                 ((u16 *)tensor->storage->data_ptr)[i] = float_to_bf16(value);
                 break;
-            default: 
+            default:
                 tensor_free(tensor);
-                return NULL;
+                return TENSOR_ERR_UNSUPPORTED;
         }
     }
 
-    return tensor;
+    *out = tensor;
+    return TENSOR_OK;
 }
 
 
-Tensor *tensor_create_zeros(DType dtype, i64 ndim, i64 *shape) {
-    Tensor *tensor = tensor_create(dtype, ndim, shape);
-    if (!tensor) return NULL;
-    if (tensor->storage->data_ptr && tensor->storage->bytes > 0) 
+TensorStatus tensor_create_zeros(Tensor **out, DType dtype, i64 ndim, i64 *shape) {
+    if (!out) return TENSOR_ERR_NULL_PTR;
+    *out = NULL;
+
+    Tensor *tensor = NULL;
+    TensorStatus status = tensor_create(&tensor, dtype, ndim, shape);
+    if (status != TENSOR_OK) return status;
+    if (tensor->storage->data_ptr && tensor->storage->bytes > 0)
         memset(tensor->storage->data_ptr, 0, tensor->storage->bytes);
 
-    return tensor;
+    *out = tensor;
+    return TENSOR_OK;
 }
 
 
-Tensor *tensor_create_ones(DType dtype, i64 ndim, i64 *shape) {
-    Tensor *tensor = tensor_create(dtype, ndim, shape);
-    if (!tensor) return NULL;
+TensorStatus tensor_create_ones(Tensor **out, DType dtype, i64 ndim, i64 *shape) {
+    if (!out) return TENSOR_ERR_NULL_PTR;
+    *out = NULL;
+
+    Tensor *tensor = NULL;
+    TensorStatus status = tensor_create(&tensor, dtype, ndim, shape);
+    if (status != TENSOR_OK) return status;
 
     void *data = tensor->storage->data_ptr;
-    if (!data) return tensor;
+    if (!data) {
+        *out = tensor;
+        return TENSOR_OK;
+    }
 
     for (size_t i = 0; i < tensor->numel; ++i) {
         switch (dtype) {
@@ -163,11 +189,12 @@ Tensor *tensor_create_ones(DType dtype, i64 ndim, i64 *shape) {
                 break;
             default:
                 tensor_free(tensor);
-                return NULL;
+                return TENSOR_ERR_UNSUPPORTED;
         }
     }
 
-    return tensor;
+    *out = tensor;
+    return TENSOR_OK;
 }
 
 void tensor_free(Tensor *tensor) {
@@ -193,49 +220,65 @@ void tensor_free(Tensor *tensor) {
     free(tensor);
 }
 
-bool tensor_is_contiguous(Tensor *tensor) {
+TensorStatus tensor_is_contiguous(Tensor *tensor, bool *out) {
+    if (!out) return TENSOR_ERR_NULL_PTR;
+    *out = false;
+    if (!tensor) return TENSOR_ERR_NULL_PTR;
+
     i64 expeceted = 1;
     for (i64 i = tensor->ndim - 1; i >= 0; --i) {
         if (tensor->shape[i] == 1) continue;
-        if (tensor->stride[i] != expeceted) return false;
+        if (tensor->stride[i] != expeceted) return TENSOR_OK;
         expeceted *= tensor->shape[i];
     }
-    return true;
+    *out = true;
+    return TENSOR_OK;
 }
 
-void *tensor_get_ptr(Tensor *tensor, i64 *indices) {
-    if (!tensor || !tensor->storage || !tensor->storage->data_ptr) return NULL;
-    if (tensor->ndim > 0 && !indices) return NULL;
+TensorStatus tensor_get_ptr(Tensor *tensor, i64 *indices, void **out) {
+    if (!out) return TENSOR_ERR_NULL_PTR;
+    *out = NULL;
+    if (!tensor || !tensor->storage || !tensor->storage->data_ptr) {
+        return TENSOR_ERR_NULL_PTR;
+    }
+    if (tensor->ndim > 0 && !indices) return TENSOR_ERR_NULL_PTR;
 
     size_t ele_size = dtype_size(tensor->dtype);
-    if (ele_size == 0) return NULL;
+    if (ele_size == 0) return TENSOR_ERR_UNSUPPORTED;
 
     size_t element_offset = 0;
     for (i64 i = 0; i < tensor->ndim; ++i) {
-        if (indices[i] < 0 || indices[i] >= tensor->shape[i]) return NULL;
+        if (indices[i] < 0 || indices[i] >= tensor->shape[i]) {
+            return TENSOR_ERR_INVALID_DIM;
+        }
         element_offset += (size_t)indices[i] * (size_t)tensor->stride[i];
     }
 
-    return (char *)tensor->storage->data_ptr +
+    *out = (char *)tensor->storage->data_ptr +
            (tensor->offset + element_offset) * ele_size;
+    return TENSOR_OK;
 }
 
 
-void *tensor_set_ptr(Tensor *tensor, i64 *indices, void *value) {
-    if (!tensor || !tensor->storage || !tensor->storage->data_ptr || !value) return NULL;
-    if (tensor->ndim > 0 && !indices) return NULL;
+TensorStatus tensor_set_ptr(Tensor *tensor, i64 *indices, void *value) {
+    if (!tensor || !tensor->storage || !tensor->storage->data_ptr || !value) {
+        return TENSOR_ERR_NULL_PTR;
+    }
+    if (tensor->ndim > 0 && !indices) return TENSOR_ERR_NULL_PTR;
 
     size_t ele_size = dtype_size(tensor->dtype);
-    if (ele_size == 0) return NULL;
+    if (ele_size == 0) return TENSOR_ERR_UNSUPPORTED;
 
     size_t element_offset = 0;
     for (i64 i = 0; i < tensor->ndim; ++i) {
-        if (indices[i] < 0 || indices[i] >= tensor->shape[i]) return NULL;
+        if (indices[i] < 0 || indices[i] >= tensor->shape[i]) {
+            return TENSOR_ERR_INVALID_DIM;
+        }
         element_offset += (size_t)indices[i] * (size_t)tensor->stride[i];
     }
-    
-    memcpy((char *)tensor->storage->data_ptr + 
-           (tensor->offset + element_offset) * ele_size, 
+
+    memcpy((char *)tensor->storage->data_ptr +
+           (tensor->offset + element_offset) * ele_size,
            value, ele_size);
-    return value;
+    return TENSOR_OK;
 }

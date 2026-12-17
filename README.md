@@ -54,9 +54,17 @@ cc -std=c11 -O2 -Isrc your_program.c src/libtensor.a -o your_program -lm
 int main(void) {
     i64 shape[] = {2, 3};
 
-    Tensor *a = tensor_create_zeros(FLOAT32, 2, shape);
-    Tensor *b = tensor_create_randn(FLOAT32, 2, shape);
-    Tensor *t = tensor_transpose(b, 0, 1);
+    Tensor *a = NULL;
+    Tensor *b = NULL;
+    Tensor *t = NULL;
+    if (tensor_create_zeros(&a, FLOAT32, 2, shape) != TENSOR_OK ||
+        tensor_create_randn(&b, FLOAT32, 2, shape) != TENSOR_OK ||
+        tensor_transpose(&t, b, 0, 1) != TENSOR_OK) {
+        tensor_free(t);
+        tensor_free(b);
+        tensor_free(a);
+        return 1;
+    }
 
     tensor_print_data(a);
     tensor_print_data(b);

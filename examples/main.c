@@ -6,9 +6,11 @@
 int main(void) {
     i64 shape[] = {2, 3};
 
-    Tensor *a = tensor_create_zeros(FLOAT32, 2, shape);
-    Tensor *b = tensor_create_randn(FLOAT32, 2, shape);
-    if (!a || !b) {
+    Tensor *a = NULL;
+    Tensor *b = NULL;
+    Tensor *t = NULL;
+    if (tensor_create_zeros(&a, FLOAT32, 2, shape) != TENSOR_OK ||
+        tensor_create_randn(&b, FLOAT32, 2, shape) != TENSOR_OK) {
         fprintf(stderr, "failed to allocate tensors\n");
         tensor_free(a);
         tensor_free(b);
@@ -19,11 +21,21 @@ int main(void) {
         for (i64 j = 0; j < shape[1]; ++j) {
             i64 idx[] = {i, j};
             float value = (float)(i * shape[1] + j + 1);
-            tensor_set_ptr(a, idx, &value);
+            if (tensor_set_ptr(a, idx, &value) != TENSOR_OK) {
+                fprintf(stderr, "failed to set tensor element\n");
+                tensor_free(b);
+                tensor_free(a);
+                return 1;
+            }
         }
     }
 
-    Tensor *t = tensor_transpose(b, 0, 1);
+    if (tensor_transpose(&t, b, 0, 1) != TENSOR_OK) {
+        fprintf(stderr, "failed to transpose tensor\n");
+        tensor_free(b);
+        tensor_free(a);
+        return 1;
+    }
 
     printf("a =\n");
     tensor_print_data(a);

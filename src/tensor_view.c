@@ -6,15 +6,16 @@
 #include "tensor_core.h"
 #include "tensor_utils.h"
 
-static void copy_strided_to_contiguous(Tensor *src, Tensor *dst, size_t ele_size) {
-    if (src->numel == 0 || ele_size == 0) return;
+static TensorStatus copy_strided_to_contiguous(Tensor *src, Tensor *dst, size_t ele_size) {
+    if (src->numel == 0 || ele_size == 0) return TENSOR_OK;
 
     char *dst_base = (char *)dst->storage->data_ptr;
     i64 indices[TENSOR_MAX_DIM] = {0};
 
     for (size_t i = 0; i < src->numel; i++) {
-        const void *src_ptr = tensor_get_ptr(src, indices);
-        if (!src_ptr) return;
+        void *src_ptr = NULL;
+        TensorStatus status = tensor_get_ptr(src, indices, &src_ptr);
+        if (status != TENSOR_OK) return status;
 
         memcpy(dst_base + i * ele_size, src_ptr, ele_size);
 
@@ -24,62 +25,93 @@ static void copy_strided_to_contiguous(Tensor *src, Tensor *dst, size_t ele_size
             indices[d] = 0;
         }
     }
+    return TENSOR_OK;
 }
 
-Tensor *tensor_contiguous(Tensor *tensor) {
-    if (!tensor || !tensor->storage) return NULL;
-    if (tensor_is_contiguous(tensor)) return tensor;
+TensorStatus tensor_contiguous(Tensor **out, Tensor *tensor) {
+    if (!out) return TENSOR_ERR_NULL_PTR;
+    *out = NULL;
+    if (!tensor || !tensor->storage) return TENSOR_ERR_NULL_PTR;
 
-    Tensor *view = tensor_create(tensor->dtype, tensor->ndim, tensor->shape);
-    if (!view) return NULL;
+    bool contiguous = false;
+    TensorStatus status = tensor_is_contiguous(tensor, &contiguous);
+    if (status != TENSOR_OK) return status;
+    if (contiguous) {
+        *out = tensor;
+        return TENSOR_OK;
+    }
+
+    Tensor *view = NULL;
+    status = tensor_create(&view, tensor->dtype, tensor->ndim, tensor->shape);
+    if (status != TENSOR_OK) return status;
 
     size_t ele_size = dtype_size(tensor->dtype);
     if (ele_size == 0) {
         tensor_free(view);
-        return NULL;
+        return TENSOR_ERR_UNSUPPORTED;
     }
 
-    copy_strided_to_contiguous(tensor, view, ele_size);
-    return view;
+    status = copy_strided_to_contiguous(tensor, view, ele_size);
+    if (status != TENSOR_OK) {
+        tensor_free(view);
+        return status;
+    }
+
+    *out = view;
+    return TENSOR_OK;
 }
 
-Tensor *tensor_reshape(Tensor *tensor, i64 new_ndim, i64 *new_shape) {
-    return NULL;
+TensorStatus tensor_reshape(Tensor **out, Tensor *tensor, i64 new_ndim, i64 *new_shape) {
+    if (!out) return TENSOR_ERR_NULL_PTR;
+    *out = NULL;
+    if (!tensor || !tensor->storage) return TENSOR_ERR_NULL_PTR;
+    (void)new_ndim;
+    (void)new_shape;
+    return TENSOR_ERR_UNSUPPORTED;
 }
 
-Tensor *tensor_view(Tensor *tensor, i64 new_ndim, i64 *new_shape) {
-    if (!tensor || !tensor->storage) return NULL;
-    if (new_ndim <= 0 || new_ndim > TENSOR_MAX_DIM) return NULL;
-    if (new_ndim > 0 && !new_shape) return NULL;
-    if (!tensor_is_contiguous(tensor)) return NULL;
+TensorStatus tensor_view(Tensor **out, Tensor *tensor, i64 new_ndim, i64 *new_shape) {
+    if (!out) return TENSOR_ERR_NULL_PTR;
+    *out = NULL;
+    if (!tensor || !tensor->storage) return TENSOR_ERR_NULL_PTR;
+    if (new_ndim <= 0 || new_ndim > TENSOR_MAX_DIM) return TENSOR_ERR_INVALID_DIM;
+    if (new_ndim > 0 && !new_shape) return TENSOR_ERR_NULL_PTR;
+
+    bool contiguous = false;
+    TensorStatus status = tensor_is_contiguous(tensor, &contiguous);
+    if (status != TENSOR_OK) return status;
+    if (!contiguous) return TENSOR_ERR_NOT_CONTIGUOUS;
 
     size_t src_numel = tensor->numel;
     size_t known_numel = 1;
     i32 infer_dim = -1;
     i64 resolved_shape[TENSOR_MAX_DIM] = {0};
-    
+
     /* Support auto info dim value when it's -1. */
     for (i32 i = 0; i < new_ndim; i++) {
         if (new_shape[i] == -1) {
-            if (infer_dim != -1) return NULL;
+            if (infer_dim != -1) return TENSOR_ERR_INVALID_DIM;
             else infer_dim = i;
-        } 
-        else if (new_shape[i] <= 0) return NULL;
-        else  {
+        }
+        else if (new_shape[i] <= 0) return TENSOR_ERR_INVALID_DIM;
+        else {
+            if (known_numel > SIZE_MAX / (size_t)new_shape[i]) {
+                return TENSOR_ERR_INVALID_DIM;
+            }
             resolved_shape[i] = new_shape[i];
-            known_numel *= (size_t) new_shape[i];
+            known_numel *= (size_t)new_shape[i];
         }
     }
 
     if (infer_dim != -1) {
-        if (known_numel == 0) return NULL;
-        if (src_numel % known_numel != 0) return NULL;
+        if (known_numel == 0) return TENSOR_ERR_INVALID_DIM;
+        if (src_numel % known_numel != 0) return TENSOR_ERR_SHAPE_MISMATCH;
         resolved_shape[infer_dim] = (i64)(src_numel / known_numel);
-    } 
-    else if (known_numel != src_numel) return NULL;
-    
+    }
+    else if (known_numel != src_numel) return TENSOR_ERR_SHAPE_MISMATCH;
+
     Tensor *view = (Tensor *) calloc(1, sizeof(Tensor));
-    if (!view) return NULL;
+    if (!view) return TENSOR_ERR_OUT_OF_MEMORY;
     memcpy(view, tensor, sizeof(Tensor));
 
     view->is_view = true;
@@ -89,22 +121,27 @@ Tensor *tensor_view(Tensor *tensor, i64 new_ndim, i64 *new_shape) {
     view->grad_fn = NULL;
     view->is_contiguous = true;
     view->storage->ref_count++;
-    
-    for (i64 i = 0; i < new_ndim; i++) 
+
+    for (i64 i = 0; i < new_ndim; i++)
         view->shape[i] = resolved_shape[i];
     view->stride[new_ndim - 1] = 1;
-    for (i64 i = new_ndim - 2; i >= 0; i--) 
+    for (i64 i = new_ndim - 2; i >= 0; i--)
         view->stride[i] = view->stride[i + 1] * view->shape[i + 1];
 
-    return view;
+    *out = view;
+    return TENSOR_OK;
 }
 
-Tensor *tensor_transpose(Tensor *tensor, i64 dim0, i64 dim1) {
-    if (!tensor || !tensor->storage) return NULL;
-    if (dim0 < 0 || dim0 >= tensor->ndim || dim1 < 0 || dim1 >= tensor->ndim) return NULL;
-    
+TensorStatus tensor_transpose(Tensor **out, Tensor *tensor, i64 dim0, i64 dim1) {
+    if (!out) return TENSOR_ERR_NULL_PTR;
+    *out = NULL;
+    if (!tensor || !tensor->storage) return TENSOR_ERR_NULL_PTR;
+    if (dim0 < 0 || dim0 >= tensor->ndim || dim1 < 0 || dim1 >= tensor->ndim) {
+        return TENSOR_ERR_INVALID_DIM;
+    }
+
     Tensor *view = (Tensor *) malloc(sizeof(Tensor));
-    if (!view) return NULL;
+    if (!view) return TENSOR_ERR_OUT_OF_MEMORY;
     memcpy(view, tensor, sizeof(Tensor));
 
     if (dim0 != dim1) {
@@ -120,11 +157,14 @@ Tensor *tensor_transpose(Tensor *tensor, i64 dim0, i64 dim1) {
     view->grad = NULL;
     view->is_view = true;
     view->storage->ref_count++;
-    view->is_contiguous = tensor_is_contiguous(view);
+    bool contiguous = false;
+    TensorStatus status = tensor_is_contiguous(view, &contiguous);
+    if (status != TENSOR_OK) {
+        tensor_free(view);
+        return status;
+    }
+    view->is_contiguous = contiguous;
 
-    return view;
+    *out = view;
+    return TENSOR_OK;
 }
-
-Tensor *tensor_permute(Tensor *tensor, i64 ndim);
-Tensor *tensor_squeeze(Tensor *tensor, i64 dim);
-Tensor *tensor_unsqueeze(Tensor *tensor, i64 dim);

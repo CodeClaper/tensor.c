@@ -77,10 +77,10 @@ static void print_recursive(Tensor* tensor, int32_t dim, size_t current_offset, 
     printf("]");
 }
 
-void tensor_print_info(Tensor *tensor) {
-    if (!tensor) {
+TensorStatus tensor_print_info(Tensor *tensor) {
+    if (!tensor || !tensor->storage) {
         printf("Tensor(NULL)\n");
-        return;
+        return TENSOR_ERR_NULL_PTR;
     }
 
     printf("Tensor(dtype=%s, ndim=%ld, shape=[", dtype_name(tensor->dtype), tensor->ndim);
@@ -93,16 +93,18 @@ void tensor_print_info(Tensor *tensor) {
         printf("%zu%s", tensor->stride[i], (i == tensor->ndim - 1) ? "" : ", ");
     }
     printf("], is_view=%s, data=%p)\n", tensor->is_view ? "true" : "false", tensor->storage->data_ptr);
-
+    return TENSOR_OK;
 }
 
-void tensor_print_data(Tensor *tensor) {
+TensorStatus tensor_print_data(Tensor *tensor) {
     if (!tensor || !tensor->storage || !tensor->storage->data_ptr) {
         printf("Tensor data is NULL\n");
-        return;
+        return TENSOR_ERR_NULL_PTR;
     }
 
-    tensor_print_info(tensor);
+    TensorStatus status = tensor_print_info(tensor);
+    if (status != TENSOR_OK) return status;
     print_recursive(tensor, 0, 0, 0);
     printf("\n");
+    return TENSOR_OK;
 }

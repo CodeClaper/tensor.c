@@ -3,7 +3,7 @@
 
 #include "tensor.h"
 
-void tensor_print_info(Tensor *tensor);
-void tensor_print_data(Tensor *tensor);
+TensorStatus tensor_print_info(Tensor *tensor);
+TensorStatus tensor_print_data(Tensor *tensor);
 
 #endif

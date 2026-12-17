@@ -8,6 +8,12 @@
 
 #define CAPTURE_BUF_SIZE 4096
 
+static Tensor *make_tensor(DType dtype, i64 ndim, i64 *shape) {
+    Tensor *t = NULL;
+    if (tensor_create(&t, dtype, ndim, shape) != TENSOR_OK) return NULL;
+    return t;
+}
+
 typedef struct {
     FILE *file;
     int saved_fd;
@@ -54,22 +60,24 @@ MU_TEST(test_print_info_null) {
     StdoutCapture capture;
 
     if (!capture_stdout(&capture)) mu_fail("failed to capture stdout");
-    tensor_print_info(NULL);
+    TensorStatus status = tensor_print_info(NULL);
     mu_check(restore_stdout(&capture, output, sizeof(output)));
+    mu_assert_int_eq(TENSOR_ERR_NULL_PTR, status);
 
     mu_assert(strcmp(output, "Tensor(NULL)\n") == 0, "unexpected output for NULL tensor");
 }
 
 MU_TEST(test_print_info_1d) {
     i64 shape[] = {3};
-    Tensor *t = tensor_create(FLOAT32, 1, shape);
+    Tensor *t = make_tensor(FLOAT32, 1, shape);
     char output[CAPTURE_BUF_SIZE];
     StdoutCapture capture;
 
     mu_check(t != NULL);
     if (!capture_stdout(&capture)) mu_fail("failed to capture stdout");
-    tensor_print_info(t);
+    TensorStatus status = tensor_print_info(t);
     mu_check(restore_stdout(&capture, output, sizeof(output)));
+    mu_assert_int_eq(TENSOR_OK, status);
 
     mu_assert(strstr(output, "dtype=float32") != NULL, "dtype should be printed");
     mu_assert(strstr(output, "ndim=1") != NULL, "ndim should be printed");
@@ -82,7 +90,7 @@ MU_TEST(test_print_info_1d) {
 
 MU_TEST(test_print_info_view) {
     i64 shape[] = {2, 3};
-    Tensor *t = tensor_create(FLOAT32, 2, shape);
+    Tensor *t = make_tensor(FLOAT32, 2, shape);
     char output[CAPTURE_BUF_SIZE];
     StdoutCapture capture;
 
@@ -90,8 +98,9 @@ MU_TEST(test_print_info_view) {
     t->is_view = true;
 
     if (!capture_stdout(&capture)) mu_fail("failed to capture stdout");
-    tensor_print_info(t);
+    TensorStatus status = tensor_print_info(t);
     mu_check(restore_stdout(&capture, output, sizeof(output)));
+    mu_assert_int_eq(TENSOR_OK, status);
 
     mu_assert(strstr(output, "shape=[2, 3]") != NULL, "shape should be printed");
     mu_assert(strstr(output, "stride=[3, 1]") != NULL, "stride should be printed");
@@ -105,15 +114,16 @@ MU_TEST(test_print_data_null) {
     StdoutCapture capture;
 
     if (!capture_stdout(&capture)) mu_fail("failed to capture stdout");
-    tensor_print_data(NULL);
+    TensorStatus status = tensor_print_data(NULL);
     mu_check(restore_stdout(&capture, output, sizeof(output)));
+    mu_assert_int_eq(TENSOR_ERR_NULL_PTR, status);
 
     mu_assert(strcmp(output, "Tensor data is NULL\n") == 0, "unexpected output for null data");
 }
 
 MU_TEST(test_print_data_empty) {
     i64 shape[] = {0};
-    Tensor *t = tensor_create(INT32, 1, shape);
+    Tensor *t = make_tensor(INT32, 1, shape);
     char output[CAPTURE_BUF_SIZE];
     StdoutCapture capture;
 
@@ -121,8 +131,9 @@ MU_TEST(test_print_data_empty) {
     mu_check(t->storage->data_ptr == NULL);
 
     if (!capture_stdout(&capture)) mu_fail("failed to capture stdout");
-    tensor_print_data(t);
+    TensorStatus status = tensor_print_data(t);
     mu_check(restore_stdout(&capture, output, sizeof(output)));
+    mu_assert_int_eq(TENSOR_ERR_NULL_PTR, status);
 
     mu_assert(strcmp(output, "Tensor data is NULL\n") == 0, "unexpected output for null data");
 
@@ -131,7 +142,7 @@ MU_TEST(test_print_data_empty) {
 
 MU_TEST(test_print_data_float32_1d) {
     i64 shape[] = {3};
-    Tensor *t = tensor_create(FLOAT32, 1, shape);
+    Tensor *t = make_tensor(FLOAT32, 1, shape);
     char output[CAPTURE_BUF_SIZE];
     StdoutCapture capture;
 
@@ -142,8 +153,9 @@ MU_TEST(test_print_data_float32_1d) {
     data[2] = 0.0f;
 
     if (!capture_stdout(&capture)) mu_fail("failed to capture stdout");
-    tensor_print_data(t);
+    TensorStatus status = tensor_print_data(t);
     mu_check(restore_stdout(&capture, output, sizeof(output)));
+    mu_assert_int_eq(TENSOR_OK, status);
 
     mu_assert(strstr(output, "[  1.5000,  -2.2500,   0.0000]") != NULL,
               "float32 values should be printed with fixed precision");
@@ -153,7 +165,7 @@ MU_TEST(test_print_data_float32_1d) {
 
 MU_TEST(test_print_data_int32_2d) {
     i64 shape[] = {2, 2};
-    Tensor *t = tensor_create(INT32, 2, shape);
+    Tensor *t = make_tensor(INT32, 2, shape);
     char output[CAPTURE_BUF_SIZE];
     StdoutCapture capture;
 
@@ -162,8 +174,9 @@ MU_TEST(test_print_data_int32_2d) {
     for (int i = 0; i < 4; ++i) data[i] = i + 1;
 
     if (!capture_stdout(&capture)) mu_fail("failed to capture stdout");
-    tensor_print_data(t);
+    TensorStatus status = tensor_print_data(t);
     mu_check(restore_stdout(&capture, output, sizeof(output)));
+    mu_assert_int_eq(TENSOR_OK, status);
 
     mu_assert(strstr(output, "[[     1,      2],\n [     3,      4]]") != NULL,
               "2d layout should include newline and indentation");
@@ -173,7 +186,7 @@ MU_TEST(test_print_data_int32_2d) {
 
 MU_TEST(test_print_data_int8) {
     i64 shape[] = {2};
-    Tensor *t = tensor_create(INT8, 1, shape);
+    Tensor *t = make_tensor(INT8, 1, shape);
     char output[CAPTURE_BUF_SIZE];
     StdoutCapture capture;
 
@@ -183,8 +196,9 @@ MU_TEST(test_print_data_int8) {
     data[1] = 127;
 
     if (!capture_stdout(&capture)) mu_fail("failed to capture stdout");
-    tensor_print_data(t);
+    TensorStatus status = tensor_print_data(t);
     mu_check(restore_stdout(&capture, output, sizeof(output)));
+    mu_assert_int_eq(TENSOR_OK, status);
 
     mu_assert(strstr(output, "[-128,  127]") != NULL, "int8 values should be printed");
 
@@ -193,7 +207,7 @@ MU_TEST(test_print_data_int8) {
 
 MU_TEST(test_print_data_int64) {
     i64 shape[] = {2};
-    Tensor *t = tensor_create(INT64, 1, shape);
+    Tensor *t = make_tensor(INT64, 1, shape);
     char output[CAPTURE_BUF_SIZE];
     StdoutCapture capture;
 
@@ -203,8 +217,9 @@ MU_TEST(test_print_data_int64) {
     data[1] = -7;
 
     if (!capture_stdout(&capture)) mu_fail("failed to capture stdout");
-    tensor_print_data(t);
+    TensorStatus status = tensor_print_data(t);
     mu_check(restore_stdout(&capture, output, sizeof(output)));
+    mu_assert_int_eq(TENSOR_OK, status);
 
     mu_assert(strstr(output, "[      42,       -7]") != NULL, "int64 values should be printed");
 
@@ -213,7 +228,7 @@ MU_TEST(test_print_data_int64) {
 
 MU_TEST(test_print_data_bool) {
     i64 shape[] = {3};
-    Tensor *t = tensor_create(BOOL, 1, shape);
+    Tensor *t = make_tensor(BOOL, 1, shape);
     char output[CAPTURE_BUF_SIZE];
     StdoutCapture capture;
 
@@ -224,8 +239,9 @@ MU_TEST(test_print_data_bool) {
     data[2] = true;
 
     if (!capture_stdout(&capture)) mu_fail("failed to capture stdout");
-    tensor_print_data(t);
+    TensorStatus status = tensor_print_data(t);
     mu_check(restore_stdout(&capture, output, sizeof(output)));
+    mu_assert_int_eq(TENSOR_OK, status);
 
     mu_assert(strstr(output, "[  true,  false,   true]") != NULL,
               "bool values should be printed as true/false");
@@ -235,7 +251,7 @@ MU_TEST(test_print_data_bool) {
 
 MU_TEST(test_print_data_float16) {
     i64 shape[] = {2};
-    Tensor *t = tensor_create(FLOAT16, 1, shape);
+    Tensor *t = make_tensor(FLOAT16, 1, shape);
     char output[CAPTURE_BUF_SIZE];
     StdoutCapture capture;
 
@@ -245,8 +261,9 @@ MU_TEST(test_print_data_float16) {
     data[1] = 0xbc00;
 
     if (!capture_stdout(&capture)) mu_fail("failed to capture stdout");
-    tensor_print_data(t);
+    TensorStatus status = tensor_print_data(t);
     mu_check(restore_stdout(&capture, output, sizeof(output)));
+    mu_assert_int_eq(TENSOR_OK, status);
 
     mu_assert(strstr(output, "[0x3c00, 0xbc00]") != NULL,
               "float16 values should be printed as hex");
@@ -256,7 +273,7 @@ MU_TEST(test_print_data_float16) {
 
 MU_TEST(test_print_data_bfloat16) {
     i64 shape[] = {2};
-    Tensor *t = tensor_create(BFLOAT16, 1, shape);
+    Tensor *t = make_tensor(BFLOAT16, 1, shape);
     char output[CAPTURE_BUF_SIZE];
     StdoutCapture capture;
 
@@ -266,8 +283,9 @@ MU_TEST(test_print_data_bfloat16) {
     data[1] = 0xbf80;
 
     if (!capture_stdout(&capture)) mu_fail("failed to capture stdout");
-    tensor_print_data(t);
+    TensorStatus status = tensor_print_data(t);
     mu_check(restore_stdout(&capture, output, sizeof(output)));
+    mu_assert_int_eq(TENSOR_OK, status);
 
     mu_assert(strstr(output, "[0x3f80, 0xbf80]") != NULL,
               "bfloat16 values should be printed as hex");
@@ -277,7 +295,7 @@ MU_TEST(test_print_data_bfloat16) {
 
 MU_TEST(test_print_data_summary_1d) {
     i64 shape[] = {12};
-    Tensor *t = tensor_create(INT32, 1, shape);
+    Tensor *t = make_tensor(INT32, 1, shape);
     char output[CAPTURE_BUF_SIZE];
     StdoutCapture capture;
 
@@ -286,8 +304,9 @@ MU_TEST(test_print_data_summary_1d) {
     for (int i = 0; i < 12; ++i) data[i] = i;
 
     if (!capture_stdout(&capture)) mu_fail("failed to capture stdout");
-    tensor_print_data(t);
+    TensorStatus status = tensor_print_data(t);
     mu_check(restore_stdout(&capture, output, sizeof(output)));
+    mu_assert_int_eq(TENSOR_OK, status);
 
     mu_assert(strstr(output, "[     0,      1,      2,  ...,      9,     10,     11]") != NULL,
               "long dimensions should be summarized with edge items");
@@ -297,7 +316,7 @@ MU_TEST(test_print_data_summary_1d) {
 
 MU_TEST(test_print_data_view_offset_stride) {
     i64 shape[] = {6};
-    Tensor *base = tensor_create(INT32, 1, shape);
+    Tensor *base = make_tensor(INT32, 1, shape);
     char output[CAPTURE_BUF_SIZE];
     StdoutCapture capture;
 
@@ -314,8 +333,9 @@ MU_TEST(test_print_data_view_offset_stride) {
     view.is_view = true;
 
     if (!capture_stdout(&capture)) mu_fail("failed to capture stdout");
-    tensor_print_data(&view);
+    TensorStatus status = tensor_print_data(&view);
     mu_check(restore_stdout(&capture, output, sizeof(output)));
+    mu_assert_int_eq(TENSOR_OK, status);
 
     mu_assert(strstr(output, "[     1,      3,      5]") != NULL,
               "offset and stride should be respected");

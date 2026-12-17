@@ -65,31 +65,37 @@ Tensor._fields_ = [
 lib = ctypes.CDLL(str(LIB_PATH))
 
 lib.tensor_create.argtypes = [
+    ctypes.POINTER(ctypes.POINTER(Tensor)),
     ctypes.c_int,
     ctypes.c_int64,
     ctypes.POINTER(ctypes.c_int64),
 ]
-lib.tensor_create.restype = ctypes.POINTER(Tensor)
+lib.tensor_create.restype = ctypes.c_int
 
 lib.tensor_free.argtypes = [ctypes.POINTER(Tensor)]
 lib.tensor_free.restype = None
 
 lib.tensor_view.argtypes = [
+    ctypes.POINTER(ctypes.POINTER(Tensor)),
     ctypes.POINTER(Tensor),
     ctypes.c_int64,
     ctypes.POINTER(ctypes.c_int64),
 ]
-lib.tensor_view.restype = ctypes.POINTER(Tensor)
+lib.tensor_view.restype = ctypes.c_int
 
 lib.tensor_transpose.argtypes = [
+    ctypes.POINTER(ctypes.POINTER(Tensor)),
     ctypes.POINTER(Tensor),
     ctypes.c_int64,
     ctypes.c_int64,
 ]
-lib.tensor_transpose.restype = ctypes.POINTER(Tensor)
+lib.tensor_transpose.restype = ctypes.c_int
 
-lib.tensor_is_contiguous.argtypes = [ctypes.POINTER(Tensor)]
-lib.tensor_is_contiguous.restype = ctypes.c_bool
+lib.tensor_is_contiguous.argtypes = [
+    ctypes.POINTER(Tensor),
+    ctypes.POINTER(ctypes.c_bool),
+]
+lib.tensor_is_contiguous.restype = ctypes.c_int
 
 
 def make_shape_array(shape):
@@ -97,6 +103,11 @@ def make_shape_array(shape):
     if not shape:
         return None
     return (ctypes.c_int64 * len(shape))(*shape)
+
+
+def check_status(status, op):
+    if status != 0:
+        raise RuntimeError(f"{op} failed with status {status}")
 
 
 class CTensor:
@@ -112,7 +123,11 @@ class CTensor:
         if arr.dtype != np_dtype:
             arr = np.ascontiguousarray(arr.astype(np_dtype))
         shape = tuple(int(d) for d in arr.shape)
-        ptr = lib.tensor_create(dtype, len(shape), make_shape_array(shape))
+        ptr = ctypes.POINTER(Tensor)()
+        status = lib.tensor_create(
+            ctypes.byref(ptr), dtype, len(shape), make_shape_array(shape)
+        )
+        check_status(status, "tensor_create")
         tensor = cls(ptr)
         if arr.nbytes:
             ctypes.memmove(tensor.storage_data_ptr, arr.ctypes.data, arr.nbytes)
@@ -146,7 +161,10 @@ class CTensor:
 
     @property
     def is_contiguous(self):
-        return bool(lib.tensor_is_contiguous(self.ptr))
+        result = ctypes.c_bool(False)
+        status = lib.tensor_is_contiguous(self.ptr, ctypes.byref(result))
+        check_status(status, "tensor_is_contiguous")
+        return bool(result.value)
 
     @property
     def is_view(self):
@@ -166,13 +184,22 @@ class CTensor:
 
     def view(self, new_shape):
         new_shape = tuple(int(d) for d in new_shape)
-        ptr = lib.tensor_view(
-            self.ptr, len(new_shape), make_shape_array(new_shape)
+        ptr = ctypes.POINTER(Tensor)()
+        status = lib.tensor_view(
+            ctypes.byref(ptr),
+            self.ptr,
+            len(new_shape),
+            make_shape_array(new_shape),
         )
+        check_status(status, "tensor_view")
         return CTensor(ptr)
 
     def transpose(self, dim0, dim1):
-        ptr = lib.tensor_transpose(self.ptr, int(dim0), int(dim1))
+        ptr = ctypes.POINTER(Tensor)()
+        status = lib.tensor_transpose(
+            ctypes.byref(ptr), self.ptr, int(dim0), int(dim1)
+        )
+        check_status(status, "tensor_transpose")
         return CTensor(ptr)
 
     def to_numpy(self, copy=True):
