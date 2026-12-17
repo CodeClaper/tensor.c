@@ -111,7 +111,9 @@ Tensor *tensor_create_randn(DType dtype, i64 ndim, i64 *shape) {
             case BFLOAT16:
                 ((u16 *)tensor->storage->data_ptr)[i] = float_to_bf16(value);
                 break;
-            default: return NULL;
+            default: 
+                tensor_free(tensor);
+                return NULL;
         }
     }
 
@@ -124,6 +126,46 @@ Tensor *tensor_create_zeros(DType dtype, i64 ndim, i64 *shape) {
     if (!tensor) return NULL;
     if (tensor->storage->data_ptr && tensor->storage->bytes > 0) 
         memset(tensor->storage->data_ptr, 0, tensor->storage->bytes);
+
+    return tensor;
+}
+
+
+Tensor *tensor_create_ones(DType dtype, i64 ndim, i64 *shape) {
+    Tensor *tensor = tensor_create(dtype, ndim, shape);
+    if (!tensor) return NULL;
+
+    void *data = tensor->storage->data_ptr;
+    if (!data) return tensor;
+
+    for (size_t i = 0; i < tensor->numel; ++i) {
+        switch (dtype) {
+            case FLOAT32:
+                ((float *)data)[i] = 1.0f;
+                break;
+            case FLOAT16:
+                ((u16 *)data)[i] = float_to_f16(1.0f);
+                break;
+            case BFLOAT16:
+                ((u16 *)data)[i] = float_to_bf16(1.0f);
+                break;
+            case INT64:
+                ((i64 *)data)[i] = 1;
+                break;
+            case INT32:
+                ((i32 *)data)[i] = 1;
+                break;
+            case INT8:
+                ((i8 *)data)[i] = 1;
+                break;
+            case BOOL:
+                ((bool *)data)[i] = true;
+                break;
+            default:
+                tensor_free(tensor);
+                return NULL;
+        }
+    }
 
     return tensor;
 }
