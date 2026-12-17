@@ -137,6 +137,10 @@ for _fn in (
     ]
     _fn.restype = ctypes.c_int
 
+for _fn in (lib.tensor_print_info, lib.tensor_print_data):
+    _fn.argtypes = [ctypes.POINTER(Tensor)]
+    _fn.restype = ctypes.c_int
+
 
 def make_shape_array(shape):
     shape = tuple(int(d) for d in shape)
@@ -315,6 +319,14 @@ class CTensor:
 
     def div(self, other):
         return self._binary_op(lib.tensor_div, "tensor_div", other)
+
+    def print_info(self):
+        status = lib.tensor_print_info(self.ptr)
+        check_status(status, "tensor_print_info")
+
+    def print_data(self):
+        status = lib.tensor_print_data(self.ptr)
+        check_status(status, "tensor_print_data")
 
     def to_numpy(self, copy=True):
         t = self.ptr.contents
