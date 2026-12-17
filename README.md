@@ -7,11 +7,12 @@ A small, dependency-free tensor library written in pure C.
 - N-dimensional tensors with dynamic shapes (up to `TENSOR_MAX_DIM`, currently 8)
 - Contiguous, row-major memory layout with shared, reference-counted storage
 - Common data types: `float32`, `float16`, `bfloat16`, `int64`, `int32`, `int8`, and `bool`
-- Tensor creation: `tensor_create`, `tensor_create_zeros`, `tensor_create_randn`
+- Tensor creation: `tensor_create`, `tensor_create_zeros`, `tensor_create_ones`, `tensor_create_randn`
 - Indexed element access with `tensor_get_ptr` and `tensor_set_ptr`
 - Views and layout operations: `tensor_view`, `tensor_transpose`, `tensor_contiguous`
 - Contiguity checks with `tensor_is_contiguous`
 - Tensor inspection with `tensor_print_info` and `tensor_print_data`
+- Consistent error reporting via `TensorStatus`
 - Standard C library only — no external dependencies
 
 ## Status
@@ -78,6 +79,26 @@ int main(void) {
 ```
 
 See `examples/main.c` for a complete runnable demo.
+
+## Error Handling
+
+Fallible operations return a `TensorStatus` value; `TENSOR_OK` indicates success.
+Functions that create a new tensor take a `Tensor **out` output argument as their
+first parameter. On failure they set `*out = NULL` and return an error status; on
+success they store an owned tensor in `*out`, which the caller must release with
+`tensor_free`.
+
+```c
+Tensor *t = NULL;
+TensorStatus status = tensor_create_zeros(&t, FLOAT32, 2, shape);
+if (status != TENSOR_OK) {
+    /* handle error */
+}
+```
+
+Queries use out parameters after their inputs: `tensor_is_contiguous(t, &flag)`
+and `tensor_get_ptr(t, indices, &ptr)`. Operations without a tensor result, such
+as `tensor_set_ptr` and `tensor_print_*`, return `TensorStatus` directly.
 
 ## Tests
 
