@@ -13,7 +13,7 @@ LDLIBS   ?= -lm
 
 LIB    := libtensor.a
 LIB_SO := libtensor.so
-SRCS   := $(wildcard *.c)
+SRCS   := $(wildcard *.c) $(wildcard cpu/*.c)
 OBJS   := $(SRCS:.c=.o)
 DEPS   := $(OBJS:.o=.d)
 
