@@ -11,7 +11,9 @@ AR       ?= ar
 CFLAGS   ?= -std=c11 -O2 -g -Wall -Wextra -Wpedantic
 CPPFLAGS ?= -Isrc
 LDFLAGS  ?=
-LDLIBS   ?= -lm
+NVCC     ?= nvcc
+CUDA_HOME ?= $(shell d=$$(command -v $(NVCC) 2>/dev/null); if [ -n "$$d" ]; then dirname $$(dirname $$(readlink -f $$d)); fi)
+LDLIBS   ?= -lm -L$(CUDA_HOME)/lib64 -lcudart
 
 INSTALL  ?= install
 PREFIX   ?= /usr/local

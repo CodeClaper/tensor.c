@@ -2,10 +2,14 @@
 #include "tensor_core.h"
 #include "tensor_view.h"
 
-static Tensor *make_tensor(DType dtype, i64 ndim, i64 *shape) {
+static Tensor *make_tensor_device(DType dtype, i64 ndim, i64 *shape, DeviceType device) {
     Tensor *t = NULL;
-    if (tensor_create(&t, dtype, ndim, shape, CPU) != TENSOR_OK) return NULL;
+    if (tensor_create(&t, dtype, ndim, shape, device) != TENSOR_OK) return NULL;
     return t;
+}
+
+static Tensor *make_tensor(DType dtype, i64 ndim, i64 *shape) {
+    return make_tensor_device(dtype, ndim, shape, CPU);
 }
 
 static Tensor *make_randn(DType dtype, i64 ndim, i64 *shape) {
@@ -532,6 +536,96 @@ MU_TEST(test_tensor_create_from_data_invalid) {
     mu_check(bad == NULL);
 }
 
+MU_TEST(test_tensor_create_cuda) {
+    i64 shape[] = {2, 3};
+    Tensor *t = make_tensor_device(FLOAT32, 2, shape, CUDA);
+
+    mu_check(t != NULL);
+    mu_assert_int_eq(2, (int)t->ndim);
+    mu_assert_int_eq(6, (int)t->numel);
+    mu_assert_int_eq(2, (int)t->shape[0]);
+    mu_assert_int_eq(3, (int)t->shape[1]);
+    mu_assert_int_eq(3, (int)t->stride[0]);
+    mu_assert_int_eq(1, (int)t->stride[1]);
+    mu_assert_int_eq(FLOAT32, (int)t->dtype);
+    mu_assert_int_eq(CUDA, (int)t->device.type);
+    mu_assert_int_eq(CUDA, (int)t->storage->device.type);
+    mu_assert_int_eq(0, (int)t->device.index);
+    mu_assert_int_eq(0, (int)t->storage->device.index);
+    mu_check(t->storage != NULL);
+    mu_check(t->storage->data_ptr != NULL);
+    mu_assert_int_eq(1, t->storage->ref_count);
+    mu_check(t->is_contiguous);
+
+    tensor_free(t);
+}
+
+MU_TEST(test_tensor_create_cuda_dtypes) {
+    i64 shape[] = {4};
+    DType dtypes[] = {FLOAT32, FLOAT16, BFLOAT16, INT64, INT32, INT8, BOOL};
+    i64 num_dtypes = (i64)(sizeof(dtypes) / sizeof(dtypes[0]));
+
+    for (i64 d = 0; d < num_dtypes; ++d) {
+        Tensor *t = make_tensor_device(dtypes[d], 1, shape, CUDA);
+        mu_check(t != NULL);
+        mu_assert_int_eq(4, (int)t->numel);
+        mu_assert_int_eq((int)dtypes[d], (int)t->dtype);
+        mu_assert_int_eq(CUDA, (int)t->device.type);
+        mu_assert_int_eq(CUDA, (int)t->storage->device.type);
+        mu_check(t->storage->data_ptr != NULL);
+        tensor_free(t);
+    }
+}
+
+MU_TEST(test_tensor_create_cuda_scalar_and_empty) {
+    Tensor *scalar = make_tensor_device(FLOAT32, 0, NULL, CUDA);
+    mu_check(scalar != NULL);
+    mu_assert_int_eq(0, (int)scalar->ndim);
+    mu_assert_int_eq(1, (int)scalar->numel);
+    mu_assert_int_eq(CUDA, (int)scalar->device.type);
+    mu_check(scalar->storage->data_ptr != NULL);
+    tensor_free(scalar);
+
+    i64 empty_shape[] = {0, 3};
+    Tensor *empty = make_tensor_device(INT32, 2, empty_shape, CUDA);
+    mu_check(empty != NULL);
+    mu_assert_int_eq(2, (int)empty->ndim);
+    mu_assert_int_eq(0, (int)empty->numel);
+    mu_assert_int_eq(0, (int)empty->storage->bytes);
+    mu_assert_int_eq(CUDA, (int)empty->device.type);
+    mu_check(empty->storage->data_ptr == NULL);
+    tensor_free(empty);
+}
+
+MU_TEST(test_tensor_create_cuda_invalid) {
+    i64 shape[] = {2, 3};
+
+    Tensor *bad = NULL;
+    mu_assert_int_eq(TENSOR_ERR_INVALID_DIM, tensor_create(&bad, FLOAT32, -1, shape, CUDA));
+    mu_assert_int_eq(TENSOR_ERR_INVALID_DIM, tensor_create(&bad, FLOAT32, TENSOR_MAX_DIM + 1, shape, CUDA));
+    mu_assert_int_eq(TENSOR_ERR_NULL_PTR, tensor_create(&bad, FLOAT32, 1, NULL, CUDA));
+    mu_assert_int_eq(TENSOR_ERR_INVALID_DIM, tensor_create(&bad, FLOAT32, 1, (i64[]){-1}, CUDA));
+    mu_assert_int_eq(TENSOR_ERR_UNSUPPORTED, tensor_create(&bad, FLOAT32, 1, shape, METAL));
+    mu_check(bad == NULL);
+}
+
+MU_TEST(test_tensor_is_contiguous_cuda_and_transpose) {
+    i64 shape[] = {2, 3};
+    Tensor *t = make_tensor_device(FLOAT32, 2, shape, CUDA);
+    mu_check(t != NULL);
+    mu_check(is_contiguous(t));
+
+    Tensor *v = make_transpose(t, 0, 1);
+    mu_check(v != NULL);
+    mu_check(!is_contiguous(v));
+    mu_assert_int_eq(CUDA, (int)v->device.type);
+    mu_assert_int_eq(2, (int)v->storage->ref_count);
+
+    tensor_free(v);
+    mu_assert_int_eq(1, (int)t->storage->ref_count);
+    tensor_free(t);
+}
+
 MU_TEST(test_tensor_is_contiguous_0d) {
     Tensor *t = make_tensor(FLOAT32, 0, NULL);
 
@@ -864,6 +958,11 @@ MU_TEST_SUITE(test_suite) {
     MU_RUN_TEST(test_tensor_create_from_data_dtypes);
     MU_RUN_TEST(test_tensor_create_from_data_scalar_and_empty);
     MU_RUN_TEST(test_tensor_create_from_data_invalid);
+    MU_RUN_TEST(test_tensor_create_cuda);
+    MU_RUN_TEST(test_tensor_create_cuda_dtypes);
+    MU_RUN_TEST(test_tensor_create_cuda_scalar_and_empty);
+    MU_RUN_TEST(test_tensor_create_cuda_invalid);
+    MU_RUN_TEST(test_tensor_is_contiguous_cuda_and_transpose);
     MU_RUN_TEST(test_tensor_is_contiguous_0d);
     MU_RUN_TEST(test_tensor_is_contiguous_1d);
     MU_RUN_TEST(test_tensor_is_contiguous_2d);
