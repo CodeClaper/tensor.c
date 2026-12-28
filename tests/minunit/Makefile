@@ -11,6 +11,7 @@ CPPFLAGS += -I../../src -I.
 LDFLAGS  ?=
 NVCC     ?= nvcc
 CUDA_HOME ?= $(shell d=$$(command -v $(NVCC) 2>/dev/null); if [ -n "$$d" ]; then dirname $$(dirname $$(readlink -f $$d)); fi)
+CPPFLAGS += -I$(CUDA_HOME)/include
 LDLIBS   ?= -lm -L$(CUDA_HOME)/lib64 -lcudart
 
 SRC_DIR := ../../src

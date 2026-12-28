@@ -2,6 +2,9 @@
 #include "tensor_core.h"
 #include "tensor_view.h"
 #include "tensorce_ops.h"
+#include "tensor_utils.h"
+#include <cuda_runtime.h>
+#include <stdlib.h>
 
 static Tensor *make_tensor(DType dtype, i64 ndim, i64 *shape) {
     Tensor *t = NULL;
@@ -45,6 +48,257 @@ static Tensor *make_filled(DType dtype, i64 ndim, i64 *shape, i64 *values, size_
         }
     }
     return t;
+}
+
+
+static inline float scalar_float_op(float va, float vb, TensorOpKind op) {
+    switch (op) {
+        case TENSOR_OP_ADD: return va + vb;
+        case TENSOR_OP_SUB: return va - vb;
+        case TENSOR_OP_MUL: return va * vb;
+        case TENSOR_OP_DIV: return va / vb;
+        default: return 0.0f;
+    }
+}
+
+#define SCALAR_INT_OP(va, vb, op)                                   \
+    ((op) == TENSOR_OP_ADD ? (va) + (vb) :                          \
+     (op) == TENSOR_OP_SUB ? (va) - (vb) :                          \
+     (op) == TENSOR_OP_MUL ? (va) * (vb) : (va) / (vb))
+
+static inline bool scalar_bool_op(bool va, bool vb, TensorOpKind op) {
+    switch (op) {
+        case TENSOR_OP_ADD: return va || vb;
+        case TENSOR_OP_SUB: return va && !vb;
+        case TENSOR_OP_MUL: return va && vb;
+        case TENSOR_OP_DIV: return vb ? va : false;
+        default: return false;
+    }
+}
+
+typedef TensorStatus (*BinaryOpFn)(Tensor **, Tensor *, Tensor *);
+
+static void fill_big_inputs(void *a, void *b, DType dtype, size_t n) {
+    switch (dtype) {
+        case FLOAT32: {
+            float *pa = (float *)a;
+            float *pb = (float *)b;
+            for (size_t i = 0; i < n; ++i) {
+                pa[i] = (float)((int)(i % 16) + 1);
+                pb[i] = (float)(1u << (i % 4));
+            }
+            break;
+        }
+        case FLOAT16: {
+            u16 *pa = (u16 *)a;
+            u16 *pb = (u16 *)b;
+            for (size_t i = 0; i < n; ++i) {
+                pa[i] = float_to_f16((float)((int)(i % 16) + 1));
+                pb[i] = float_to_f16((float)(1u << (i % 4)));
+            }
+            break;
+        }
+        case BFLOAT16: {
+            u16 *pa = (u16 *)a;
+            u16 *pb = (u16 *)b;
+            for (size_t i = 0; i < n; ++i) {
+                pa[i] = float_to_bf16((float)((int)(i % 16) + 1));
+                pb[i] = float_to_bf16((float)(1u << (i % 4)));
+            }
+            break;
+        }
+        case INT64: {
+            i64 *pa = (i64 *)a;
+            i64 *pb = (i64 *)b;
+            for (size_t i = 0; i < n; ++i) {
+                pa[i] = (i64)(i % 1001) - 500;
+                pb[i] = (i64)(i % 9) + 1;
+            }
+            break;
+        }
+        case INT32: {
+            i32 *pa = (i32 *)a;
+            i32 *pb = (i32 *)b;
+            for (size_t i = 0; i < n; ++i) {
+                pa[i] = (i32)(i % 1001) - 500;
+                pb[i] = (i32)(i % 9) + 1;
+            }
+            break;
+        }
+        case INT8: {
+            i8 *pa = (i8 *)a;
+            i8 *pb = (i8 *)b;
+            for (size_t i = 0; i < n; ++i) {
+                pa[i] = (i8)((int)(i % 81) - 40);
+                pb[i] = (i8)((i % 3) + 1);
+            }
+            break;
+        }
+        case BOOL: {
+            bool *pa = (bool *)a;
+            bool *pb = (bool *)b;
+            for (size_t i = 0; i < n; ++i) {
+                pa[i] = (i & 1u) != 0;
+                pb[i] = (i & 2u) != 0;
+            }
+            break;
+        }
+        default:
+            break;
+    }
+}
+
+static void compute_big_expected(void *out, const void *a, const void *b,
+                                 DType dtype, size_t n, TensorOpKind op) {
+    switch (dtype) {
+        case FLOAT32: {
+            const float *pa = (const float *)a;
+            const float *pb = (const float *)b;
+            float *pr = (float *)out;
+            for (size_t i = 0; i < n; ++i) {
+                pr[i] = scalar_float_op(pa[i], pb[i], op);
+            }
+            break;
+        }
+        case FLOAT16: {
+            const u16 *pa = (const u16 *)a;
+            const u16 *pb = (const u16 *)b;
+            u16 *pr = (u16 *)out;
+            for (size_t i = 0; i < n; ++i) {
+                float va = f16_to_float(pa[i]);
+                float vb = f16_to_float(pb[i]);
+                pr[i] = float_to_f16(scalar_float_op(va, vb, op));
+            }
+            break;
+        }
+        case BFLOAT16: {
+            const u16 *pa = (const u16 *)a;
+            const u16 *pb = (const u16 *)b;
+            u16 *pr = (u16 *)out;
+            for (size_t i = 0; i < n; ++i) {
+                float va = bf16_to_float(pa[i]);
+                float vb = bf16_to_float(pb[i]);
+                pr[i] = float_to_bf16(scalar_float_op(va, vb, op));
+            }
+            break;
+        }
+        case INT64: {
+            const i64 *pa = (const i64 *)a;
+            const i64 *pb = (const i64 *)b;
+            i64 *pr = (i64 *)out;
+            for (size_t i = 0; i < n; ++i) pr[i] = SCALAR_INT_OP(pa[i], pb[i], op);
+            break;
+        }
+        case INT32: {
+            const i32 *pa = (const i32 *)a;
+            const i32 *pb = (const i32 *)b;
+            i32 *pr = (i32 *)out;
+            for (size_t i = 0; i < n; ++i) pr[i] = SCALAR_INT_OP(pa[i], pb[i], op);
+            break;
+        }
+        case INT8: {
+            const i8 *pa = (const i8 *)a;
+            const i8 *pb = (const i8 *)b;
+            i8 *pr = (i8 *)out;
+            for (size_t i = 0; i < n; ++i) pr[i] = SCALAR_INT_OP(pa[i], pb[i], op);
+            break;
+        }
+        case BOOL: {
+            const bool *pa = (const bool *)a;
+            const bool *pb = (const bool *)b;
+            bool *pr = (bool *)out;
+            for (size_t i = 0; i < n; ++i) pr[i] = scalar_bool_op(pa[i], pb[i], op);
+            break;
+        }
+        default:
+            break;
+    }
+}
+
+static void run_big_binary_case(DeviceType device, DType dtype, size_t n, double *elapsed_out) {
+    static const BinaryOpFn ops[] = {tensor_add, tensor_sub, tensor_mul, tensor_div};
+    static const TensorOpKind kinds[] = {
+        TENSOR_OP_ADD, TENSOR_OP_SUB, TENSOR_OP_MUL, TENSOR_OP_DIV
+    };
+
+    size_t elem_size = dtype_size(dtype);
+    size_t bytes = n * elem_size;
+    void *ha = malloc(bytes);
+    void *hb = malloc(bytes);
+    void *hout = malloc(bytes);
+    void *hexp = malloc(bytes);
+    mu_check(ha != NULL);
+    mu_check(hb != NULL);
+    mu_check(hout != NULL);
+    mu_check(hexp != NULL);
+
+    fill_big_inputs(ha, hb, dtype, n);
+
+    i64 shape[] = {(i64)n};
+    Tensor *a = NULL;
+    Tensor *b = NULL;
+    mu_assert_int_eq(TENSOR_OK, tensor_create(&a, dtype, 1, shape, device));
+    mu_assert_int_eq(TENSOR_OK, tensor_create(&b, dtype, 1, shape, device));
+
+    if (device == CPU) {
+        memcpy(a->storage->data_ptr, ha, bytes);
+        memcpy(b->storage->data_ptr, hb, bytes);
+    } else {
+        mu_assert_int_eq(cudaSuccess, cudaMemcpy(a->storage->data_ptr, ha, bytes, cudaMemcpyHostToDevice));
+        mu_assert_int_eq(cudaSuccess, cudaMemcpy(b->storage->data_ptr, hb, bytes, cudaMemcpyHostToDevice));
+    }
+
+    double total_elapsed = 0.0;
+    for (int k = 0; k < 4; ++k) {
+        compute_big_expected(hexp, ha, hb, dtype, n, kinds[k]);
+
+        Tensor *out = NULL;
+        double start = mu_timer_real();
+        TensorStatus status = ops[k](&out, a, b);
+        if (device == CUDA) {
+            mu_assert_int_eq(cudaSuccess, cudaDeviceSynchronize());
+        }
+        total_elapsed += mu_timer_real() - start;
+
+        mu_assert_int_eq(TENSOR_OK, status);
+        mu_check(out != NULL);
+        mu_assert_int_eq((int)device, (int)out->device.type);
+        mu_assert_int_eq((int)dtype, (int)out->dtype);
+        mu_assert_int_eq((int)n, (int)out->numel);
+
+        if (device == CPU) {
+            memcpy(hout, out->storage->data_ptr, bytes);
+        } else {
+            mu_assert_int_eq(cudaSuccess, cudaMemcpy(hout, out->storage->data_ptr, bytes, cudaMemcpyDeviceToHost));
+        }
+
+        if (memcmp(hout, hexp, bytes) != 0) {
+            tensor_free(out);
+            tensor_free(b);
+            tensor_free(a);
+            free(hexp);
+            free(hout);
+            free(hb);
+            free(ha);
+            mu_fail("big binary op result mismatch");
+        }
+        tensor_free(out);
+    }
+
+    *elapsed_out = total_elapsed;
+    free(hexp);
+    free(hout);
+    free(hb);
+    free(ha);
+    tensor_free(b);
+    tensor_free(a);
+}
+
+static void report_big_binary_perf(DeviceType device, DType dtype, size_t n, double elapsed) {
+    double bytes = (double)n * (double)dtype_size(dtype) * 3.0 * 4.0;
+    double gbps = elapsed > 0.0 ? bytes / elapsed / 1e9 : 0.0;
+    printf("\n[perf] %s %-8s n=%zu ops=4 total=%.3f ms (%.2f GB/s)\n",
+           device == CPU ? "CPU" : "CUDA", dtype_name(dtype), n, elapsed * 1000.0, gbps);
 }
 
 MU_TEST(test_tensor_add_float32_1d) {
@@ -396,6 +650,54 @@ MU_TEST(test_tensor_ops_input_not_modified) {
     tensor_free(a);
 }
 
+MU_TEST(test_tensor_binary_cpu_big_data) {
+    const size_t n = (1u << 20) + 3;
+    DType dtypes[] = {FLOAT32, FLOAT16, BFLOAT16, INT64, INT32, INT8, BOOL};
+    for (size_t d = 0; d < sizeof(dtypes) / sizeof(dtypes[0]); ++d) {
+        double elapsed = 0.0;
+        run_big_binary_case(CPU, dtypes[d], n, &elapsed);
+        mu_check(elapsed > 0.0);
+        mu_check(elapsed < 10.0);
+        report_big_binary_perf(CPU, dtypes[d], n, elapsed);
+    }
+}
+
+MU_TEST(test_tensor_binary_cuda_big_data) {
+    const size_t n = (1u << 20) + 3;
+    DType dtypes[] = {FLOAT32, FLOAT16, BFLOAT16, INT64, INT32, INT8, BOOL};
+    for (size_t d = 0; d < sizeof(dtypes) / sizeof(dtypes[0]); ++d) {
+        double elapsed = 0.0;
+        run_big_binary_case(CUDA, dtypes[d], n, &elapsed);
+        mu_check(elapsed > 0.0);
+        mu_check(elapsed < 10.0);
+        report_big_binary_perf(CUDA, dtypes[d], n, elapsed);
+    }
+}
+
+MU_TEST(test_tensor_ops_device_mismatch) {
+    i64 shape[] = {4};
+    Tensor *cpu = NULL;
+    Tensor *gpu = NULL;
+    Tensor *out = (Tensor *)0x1;
+    mu_assert_int_eq(TENSOR_OK, tensor_create(&cpu, FLOAT32, 1, shape, CPU));
+    mu_assert_int_eq(TENSOR_OK, tensor_create(&gpu, FLOAT32, 1, shape, CUDA));
+
+    mu_assert_int_eq(TENSOR_ERR_DEVICE_MISMATCH, tensor_add(&out, cpu, gpu));
+    mu_check(out == NULL);
+    out = (Tensor *)0x1;
+    mu_assert_int_eq(TENSOR_ERR_DEVICE_MISMATCH, tensor_sub(&out, gpu, cpu));
+    mu_check(out == NULL);
+    out = (Tensor *)0x1;
+    mu_assert_int_eq(TENSOR_ERR_DEVICE_MISMATCH, tensor_mul(&out, cpu, gpu));
+    mu_check(out == NULL);
+    out = (Tensor *)0x1;
+    mu_assert_int_eq(TENSOR_ERR_DEVICE_MISMATCH, tensor_div(&out, gpu, cpu));
+    mu_check(out == NULL);
+
+    tensor_free(gpu);
+    tensor_free(cpu);
+}
+
 MU_TEST_SUITE(test_suite) {
     MU_RUN_TEST(test_tensor_add_float32_1d);
     MU_RUN_TEST(test_tensor_sub_float32_2d);
@@ -409,6 +711,9 @@ MU_TEST_SUITE(test_suite) {
     MU_RUN_TEST(test_tensor_ops_shape_mismatch);
     MU_RUN_TEST(test_tensor_ops_non_contiguous);
     MU_RUN_TEST(test_tensor_ops_input_not_modified);
+    MU_RUN_TEST(test_tensor_binary_cpu_big_data);
+    MU_RUN_TEST(test_tensor_binary_cuda_big_data);
+    MU_RUN_TEST(test_tensor_ops_device_mismatch);
 }
 
 int main(void) {
