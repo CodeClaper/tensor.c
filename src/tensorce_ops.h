@@ -7,5 +7,10 @@ TensorStatus tensor_add(Tensor **out, Tensor *a, Tensor *b);
 TensorStatus tensor_sub(Tensor **out, Tensor *a, Tensor *b);
 TensorStatus tensor_mul(Tensor **out, Tensor *a, Tensor *b);
 TensorStatus tensor_div(Tensor **out, Tensor *a, Tensor *b);
+TensorStatus tensor_neg(Tensor **out, Tensor *a);
+TensorStatus tensor_exp(Tensor **out, Tensor *a);
+TensorStatus tensor_sqrt(Tensor **out, Tensor *a);
+TensorStatus tensor_sin(Tensor **out, Tensor *a);
+TensorStatus tensor_cos(Tensor **out, Tensor *a);
 
 #endif
