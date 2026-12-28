@@ -77,6 +77,67 @@ static inline bool scalar_bool_op(bool va, bool vb, TensorOpKind op) {
 }
 
 typedef TensorStatus (*BinaryOpFn)(Tensor **, Tensor *, Tensor *);
+typedef TensorStatus (*UnaryOpFn)(Tensor **, Tensor *);
+
+static inline float scalar_unary_float_op(float va, TensorOpKind op) {
+    switch (op) {
+        case TENSOR_OP_NEG: return -va;
+        case TENSOR_OP_EXP: return expf(va);
+        case TENSOR_OP_SQRT: return sqrtf(va);
+        case TENSOR_OP_SIN: return sinf(va);
+        case TENSOR_OP_COS: return cosf(va);
+        default: return 0.0f;
+    }
+}
+
+static Tensor *make_unary_neg_input(DType dtype, i64 *shape) {
+    Tensor *t = NULL;
+    if (tensor_create(&t, dtype, 1, shape, CPU) != TENSOR_OK) return NULL;
+
+    switch (dtype) {
+        case FLOAT32: {
+            float vals[] = {-4.0f, -1.0f, 0.0f, 1.0f, 4.0f};
+            memcpy(t->storage->data_ptr, vals, sizeof(vals));
+            break;
+        }
+        case FLOAT16: {
+            float vals[] = {-4.0f, -1.0f, 0.0f, 1.0f, 4.0f};
+            u16 *dst = (u16 *)t->storage->data_ptr;
+            for (size_t i = 0; i < 5; ++i) dst[i] = float_to_f16(vals[i]);
+            break;
+        }
+        case BFLOAT16: {
+            float vals[] = {-4.0f, -1.0f, 0.0f, 1.0f, 4.0f};
+            u16 *dst = (u16 *)t->storage->data_ptr;
+            for (size_t i = 0; i < 5; ++i) dst[i] = float_to_bf16(vals[i]);
+            break;
+        }
+        case INT64: {
+            i64 vals[] = {-5, 0, 7, -9, 12};
+            memcpy(t->storage->data_ptr, vals, sizeof(vals));
+            break;
+        }
+        case INT32: {
+            i32 vals[] = {-5, 0, 7, -9, 12};
+            memcpy(t->storage->data_ptr, vals, sizeof(vals));
+            break;
+        }
+        case INT8: {
+            i8 vals[] = {-5, 0, 7, -9, 12};
+            memcpy(t->storage->data_ptr, vals, sizeof(vals));
+            break;
+        }
+        case BOOL: {
+            bool vals[] = {true, false, false, true, true};
+            memcpy(t->storage->data_ptr, vals, sizeof(vals));
+            break;
+        }
+        default:
+            tensor_free(t);
+            return NULL;
+    }
+    return t;
+}
 
 static void fill_big_inputs(void *a, void *b, DType dtype, size_t n) {
     switch (dtype) {
@@ -705,6 +766,208 @@ MU_TEST(test_tensor_ops_device_mismatch) {
     tensor_free(cpu);
 }
 
+MU_TEST(test_tensor_unary_float32_cpu_and_cuda) {
+    i64 shape[] = {8};
+    float values[] = {0.25f, 1.0f, 2.0f, 4.0f, 9.0f, 0.5f, 1.5f, 3.0f};
+    Tensor *cpu = make_tensor(FLOAT32, 1, shape);
+    mu_check(cpu != NULL);
+    memcpy(cpu->storage->data_ptr, values, sizeof(values));
+    Tensor *gpu = NULL;
+    Device cuda = {CUDA, 0};
+    Device cpu_device = {CPU, 0};
+    mu_assert_int_eq(TENSOR_OK, tensor_to_device(&gpu, cpu, cuda));
+
+    static const UnaryOpFn ops[] = {tensor_neg, tensor_exp, tensor_sqrt, tensor_sin, tensor_cos};
+    static const TensorOpKind kinds[] = {
+        TENSOR_OP_NEG, TENSOR_OP_EXP, TENSOR_OP_SQRT, TENSOR_OP_SIN, TENSOR_OP_COS
+    };
+
+    for (int k = 0; k < 5; ++k) {
+        Tensor *cpu_out = NULL;
+        Tensor *gpu_out = NULL;
+        mu_assert_int_eq(TENSOR_OK, ops[k](&cpu_out, cpu));
+        mu_assert_int_eq(TENSOR_OK, ops[k](&gpu_out, gpu));
+        mu_check(cpu_out != NULL);
+        mu_check(gpu_out != NULL);
+        mu_check(cpu_out->device.type == CPU);
+        mu_check(gpu_out->device.type == CUDA);
+        mu_assert_int_eq(FLOAT32, (int)gpu_out->dtype);
+        mu_assert_int_eq(8, (int)gpu_out->numel);
+
+        Tensor *gpu_back = NULL;
+        mu_assert_int_eq(TENSOR_OK, tensor_to_device(&gpu_back, gpu_out, cpu_device));
+        float *cpu_data = (float *)cpu_out->storage->data_ptr;
+        float *gpu_data = (float *)gpu_back->storage->data_ptr;
+        for (i32 i = 0; i < 8; ++i) {
+            float expected = scalar_unary_float_op(values[i], kinds[k]);
+            mu_check(fabsf(cpu_data[i] - expected) < 1e-5f);
+            mu_check(fabsf(gpu_data[i] - expected) < 1e-4f);
+            mu_check(fabsf(gpu_data[i] - cpu_data[i]) < 1e-4f);
+        }
+
+        tensor_free(gpu_back);
+        tensor_free(gpu_out);
+        tensor_free(cpu_out);
+    }
+
+    float host[8] = {0};
+    mu_assert_int_eq(cudaSuccess,
+                     cudaMemcpy(host, gpu->storage->data_ptr, sizeof(host), cudaMemcpyDeviceToHost));
+    mu_check(memcmp(host, values, sizeof(values)) == 0);
+    mu_check(memcmp(cpu->storage->data_ptr, values, sizeof(values)) == 0);
+
+    tensor_free(gpu);
+    tensor_free(cpu);
+}
+
+MU_TEST(test_tensor_unary_neg_dtypes_cpu_and_cuda) {
+    i64 shape[] = {5};
+    DType dtypes[] = {FLOAT32, FLOAT16, BFLOAT16, INT64, INT32, INT8, BOOL};
+    Device cuda = {CUDA, 0};
+    Device cpu_device = {CPU, 0};
+
+    for (size_t d = 0; d < sizeof(dtypes) / sizeof(dtypes[0]); ++d) {
+        Tensor *cpu = make_unary_neg_input(dtypes[d], shape);
+        mu_check(cpu != NULL);
+        Tensor *gpu = NULL;
+        mu_assert_int_eq(TENSOR_OK, tensor_to_device(&gpu, cpu, cuda));
+
+        Tensor *cpu_out = NULL;
+        Tensor *gpu_out = NULL;
+        mu_assert_int_eq(TENSOR_OK, tensor_neg(&cpu_out, cpu));
+        mu_assert_int_eq(TENSOR_OK, tensor_neg(&gpu_out, gpu));
+        mu_check(gpu_out != NULL);
+        mu_assert_int_eq(CUDA, (int)gpu_out->device.type);
+        mu_assert_int_eq((int)dtypes[d], (int)gpu_out->dtype);
+        mu_assert_int_eq(5, (int)gpu_out->numel);
+
+        Tensor *gpu_back = NULL;
+        mu_assert_int_eq(TENSOR_OK, tensor_to_device(&gpu_back, gpu_out, cpu_device));
+        mu_check(memcmp(gpu_back->storage->data_ptr, cpu_out->storage->data_ptr,
+                        cpu_out->storage->bytes) == 0);
+
+        tensor_free(gpu_back);
+        tensor_free(gpu_out);
+        tensor_free(cpu_out);
+        tensor_free(gpu);
+        tensor_free(cpu);
+    }
+}
+
+MU_TEST(test_tensor_unary_float16_bf16_cuda) {
+    i64 shape[] = {4};
+    DType dtypes[] = {FLOAT16, BFLOAT16};
+    float values[] = {0.25f, 1.0f, 2.25f, 4.0f};
+    static const UnaryOpFn ops[] = {tensor_neg, tensor_exp, tensor_sqrt, tensor_sin, tensor_cos};
+    static const TensorOpKind kinds[] = {
+        TENSOR_OP_NEG, TENSOR_OP_EXP, TENSOR_OP_SQRT, TENSOR_OP_SIN, TENSOR_OP_COS
+    };
+    Device cuda = {CUDA, 0};
+    Device cpu_device = {CPU, 0};
+
+    for (size_t d = 0; d < sizeof(dtypes) / sizeof(dtypes[0]); ++d) {
+        Tensor *cpu = make_tensor(dtypes[d], 1, shape);
+        mu_check(cpu != NULL);
+        for (size_t i = 0; i < 4; ++i) {
+            if (dtypes[d] == FLOAT16) {
+                ((u16 *)cpu->storage->data_ptr)[i] = float_to_f16(values[i]);
+            } else {
+                ((u16 *)cpu->storage->data_ptr)[i] = float_to_bf16(values[i]);
+            }
+        }
+        Tensor *gpu = NULL;
+        mu_assert_int_eq(TENSOR_OK, tensor_to_device(&gpu, cpu, cuda));
+
+        for (int k = 0; k < 5; ++k) {
+            Tensor *gpu_out = NULL;
+            mu_assert_int_eq(TENSOR_OK, ops[k](&gpu_out, gpu));
+            mu_check(gpu_out != NULL);
+            mu_assert_int_eq(CUDA, (int)gpu_out->device.type);
+            mu_assert_int_eq((int)dtypes[d], (int)gpu_out->dtype);
+
+            Tensor *gpu_back = NULL;
+            mu_assert_int_eq(TENSOR_OK, tensor_to_device(&gpu_back, gpu_out, cpu_device));
+            for (size_t i = 0; i < 4; ++i) {
+                u16 raw = ((u16 *)gpu_back->storage->data_ptr)[i];
+                float actual = dtypes[d] == FLOAT16 ? f16_to_float(raw) : bf16_to_float(raw);
+                float expected = scalar_unary_float_op(values[i], kinds[k]);
+                float tol = dtypes[d] == FLOAT16 ? 0.01f : 0.05f;
+                mu_check(fabsf(actual - expected) <= tol + 0.01f * fabsf(expected));
+            }
+            tensor_free(gpu_back);
+            tensor_free(gpu_out);
+        }
+
+        tensor_free(gpu);
+        tensor_free(cpu);
+    }
+}
+
+MU_TEST(test_tensor_unary_cuda_edge_cases) {
+    Device cuda = {CUDA, 0};
+    Device cpu_device = {CPU, 0};
+    Tensor *out = (Tensor *)0x1;
+    mu_assert_int_eq(TENSOR_ERR_NULL_PTR, tensor_neg(NULL, NULL));
+    mu_assert_int_eq(TENSOR_ERR_NULL_PTR, tensor_neg(&out, NULL));
+    mu_check(out == NULL);
+
+    i64 int_shape[] = {3};
+    Tensor *int_cpu = make_filled(INT32, 1, int_shape, (i64[]){1, 2, 3}, 3);
+    mu_check(int_cpu != NULL);
+    Tensor *int_gpu = NULL;
+    mu_assert_int_eq(TENSOR_OK, tensor_to_device(&int_gpu, int_cpu, cuda));
+    out = (Tensor *)0x1;
+    mu_assert_int_eq(TENSOR_ERR_UNSUPPORTED, tensor_exp(&out, int_gpu));
+    mu_check(out == NULL);
+    mu_assert_int_eq(TENSOR_ERR_UNSUPPORTED, tensor_sqrt(&out, int_gpu));
+    mu_check(out == NULL);
+
+    i64 sq_shape[] = {2, 2};
+    Tensor *sq_cpu = make_ones(FLOAT32, 2, sq_shape);
+    Tensor *sq_gpu = NULL;
+    mu_assert_int_eq(TENSOR_OK, tensor_to_device(&sq_gpu, sq_cpu, cuda));
+    Tensor *sq_view = make_transpose(sq_gpu, 0, 1);
+    mu_check(sq_view != NULL);
+    out = (Tensor *)0x1;
+    mu_assert_int_eq(TENSOR_ERR_NOT_CONTIGUOUS, tensor_neg(&out, sq_view));
+    mu_check(out == NULL);
+    tensor_free(sq_view);
+    tensor_free(sq_gpu);
+    tensor_free(sq_cpu);
+
+    i64 empty_shape[] = {0, 3};
+    Tensor *empty_cpu = make_tensor(FLOAT32, 2, empty_shape);
+    Tensor *empty_gpu = NULL;
+    mu_assert_int_eq(TENSOR_OK, tensor_to_device(&empty_gpu, empty_cpu, cuda));
+    Tensor *empty_out = NULL;
+    mu_assert_int_eq(TENSOR_OK, tensor_neg(&empty_out, empty_gpu));
+    mu_check(empty_out != NULL);
+    mu_assert_int_eq(CUDA, (int)empty_out->device.type);
+    mu_assert_int_eq(0, (int)empty_out->numel);
+    tensor_free(empty_out);
+    tensor_free(empty_gpu);
+    tensor_free(empty_cpu);
+
+    Tensor *scalar_cpu = make_ones(FLOAT32, 0, NULL);
+    mu_check(scalar_cpu != NULL);
+    float val = 9.0f;
+    mu_assert_int_eq(TENSOR_OK, tensor_set_ptr(scalar_cpu, NULL, &val));
+    Tensor *scalar_gpu = NULL;
+    mu_assert_int_eq(TENSOR_OK, tensor_to_device(&scalar_gpu, scalar_cpu, cuda));
+    Tensor *scalar_out = NULL;
+    mu_assert_int_eq(TENSOR_OK, tensor_sqrt(&scalar_out, scalar_gpu));
+    Tensor *scalar_back = NULL;
+    mu_assert_int_eq(TENSOR_OK, tensor_to_device(&scalar_back, scalar_out, cpu_device));
+    mu_assert_double_eq(3.0, (double)*(float *)scalar_back->storage->data_ptr);
+    tensor_free(scalar_back);
+    tensor_free(scalar_out);
+    tensor_free(scalar_gpu);
+    tensor_free(scalar_cpu);
+
+    tensor_free(int_gpu);
+    tensor_free(int_cpu);
+}
+
 MU_TEST_SUITE(test_suite) {
     MU_RUN_TEST(test_tensor_add_float32_1d);
     MU_RUN_TEST(test_tensor_sub_float32_2d);
@@ -721,6 +984,10 @@ MU_TEST_SUITE(test_suite) {
     MU_RUN_TEST(test_tensor_binary_cpu_big_data);
     MU_RUN_TEST(test_tensor_binary_cuda_big_data);
     MU_RUN_TEST(test_tensor_ops_device_mismatch);
+    MU_RUN_TEST(test_tensor_unary_float32_cpu_and_cuda);
+    MU_RUN_TEST(test_tensor_unary_neg_dtypes_cpu_and_cuda);
+    MU_RUN_TEST(test_tensor_unary_float16_bf16_cuda);
+    MU_RUN_TEST(test_tensor_unary_cuda_edge_cases);
 }
 
 int main(void) {
