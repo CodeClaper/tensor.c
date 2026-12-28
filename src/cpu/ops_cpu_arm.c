@@ -314,3 +314,233 @@ TensorStatus tensor_binary_cpu_op(Tensor **out, Tensor *a, Tensor *b, TensorOpKi
     *out = result;
     return TENSOR_OK;
 }
+
+
+static inline float apply_unary_float_op(float a, TensorOpKind op) {
+    switch (op) {
+        case TENSOR_OP_NEG: return -a;
+        case TENSOR_OP_EXP: return expf(a);
+        case TENSOR_OP_SQRT: return sqrtf(a);
+        case TENSOR_OP_SIN: return sinf(a);
+        case TENSOR_OP_COS: return cosf(a);
+        default: return 0.0f;
+    }
+}
+
+#define APPLY_INT_UNARY_OP(a, op) \
+    ((op) == TENSOR_OP_NEG ? -(a) : (a))
+
+#if defined(__ARM_NEON) || defined(__ARM_NEON__)
+#define NEON_UNARY_FLOAT32_LOOP(VEC_EXPR, SCALAR_EXPR)                               \
+    do {                                                                             \
+        size_t i = 0;                                                                \
+        for (; i + 4 <= result->numel; i += 4) {                                     \
+            float32x4_t va = vld1q_f32(pa + i);                                      \
+            vst1q_f32(pr + i, (VEC_EXPR));                                           \
+        }                                                                            \
+        for (; i < result->numel; ++i) {                                             \
+            pr[i] = (SCALAR_EXPR);                                                   \
+        }                                                                            \
+    } while (0)
+
+#define NEON_UNARY_I64_LOOP(VEC_EXPR, SCALAR_EXPR)                                   \
+    do {                                                                             \
+        size_t i = 0;                                                                \
+        for (; i + 2 <= result->numel; i += 2) {                                     \
+            int64x2_t va = vld1q_s64(pa + i);                                        \
+            vst1q_s64(pr + i, (VEC_EXPR));                                           \
+        }                                                                            \
+        for (; i < result->numel; ++i) {                                             \
+            pr[i] = (SCALAR_EXPR);                                                   \
+        }                                                                            \
+    } while (0)
+
+#define NEON_UNARY_I32_LOOP(VEC_EXPR, SCALAR_EXPR)                                   \
+    do {                                                                             \
+        size_t i = 0;                                                                \
+        for (; i + 4 <= result->numel; i += 4) {                                     \
+            int32x4_t va = vld1q_s32(pa + i);                                        \
+            vst1q_s32(pr + i, (VEC_EXPR));                                           \
+        }                                                                            \
+        for (; i < result->numel; ++i) {                                             \
+            pr[i] = (SCALAR_EXPR);                                                   \
+        }                                                                            \
+    } while (0)
+
+#define NEON_UNARY_I8_LOOP(VEC_EXPR, SCALAR_EXPR)                                    \
+    do {                                                                             \
+        size_t i = 0;                                                                \
+        for (; i + 16 <= result->numel; i += 16) {                                   \
+            int8x16_t va = vld1q_s8(pa + i);                                         \
+            vst1q_s8(pr + i, (VEC_EXPR));                                            \
+        }                                                                            \
+        for (; i < result->numel; ++i) {                                             \
+            pr[i] = (SCALAR_EXPR);                                                   \
+        }                                                                            \
+    } while (0)
+
+#define NEON_UNARY_BOOL_LOOP(VEC_EXPR, SCALAR_EXPR)                                  \
+    do {                                                                             \
+        size_t i = 0;                                                                \
+        for (; i + 16 <= result->numel; i += 16) {                                   \
+            uint8x16_t va = vld1q_u8((const uint8_t *)(pa + i));                     \
+            vst1q_u8((uint8_t *)(pr + i), (VEC_EXPR));                               \
+        }                                                                            \
+        for (; i < result->numel; ++i) {                                             \
+            pr[i] = (SCALAR_EXPR);                                                   \
+        }                                                                            \
+    } while (0)
+#endif
+
+TensorStatus tensor_unary_op(Tensor **out, Tensor *a, TensorOpKind op) {
+    if (!out) return TENSOR_ERR_NULL_PTR;
+    *out = NULL;
+    if (!a || !a->storage) return TENSOR_ERR_NULL_PTR;
+    if (a->device.type != CPU) return TENSOR_ERR_UNSUPPORTED;
+
+    bool a_contiguous = false;
+    TensorStatus status = tensor_is_contiguous(a, &a_contiguous);
+    if (status != TENSOR_OK) return status;
+    if (!a_contiguous) return TENSOR_ERR_NOT_CONTIGUOUS;
+
+    size_t ele_size = dtype_size(a->dtype);
+    if (ele_size == 0) return TENSOR_ERR_UNSUPPORTED;
+
+    bool is_float = a->dtype == FLOAT32 || a->dtype == FLOAT16 || a->dtype == BFLOAT16;
+    if (op != TENSOR_OP_NEG && !is_float) return TENSOR_ERR_UNSUPPORTED;
+
+    if (a->numel > 0 && !a->storage->data_ptr) return TENSOR_ERR_NULL_PTR;
+
+    Tensor *result = NULL;
+    status = tensor_create(&result, a->dtype, a->ndim, a->shape, a->device.type);
+    if (status != TENSOR_OK) return status;
+
+    if (result->numel == 0) {
+        *out = result;
+        return TENSOR_OK;
+    }
+
+    const char *a_data = (const char *)a->storage->data_ptr + a->offset * ele_size;
+    char *out_data = (char *)result->storage->data_ptr;
+
+    #define APPLY_FLOAT_UNARY(TYPE, TO_FLOAT, FROM_FLOAT)                    \
+        do {                                                                 \
+            const TYPE *pa = (const TYPE *)a_data;                           \
+            TYPE *pr = (TYPE *)out_data;                                     \
+            for (size_t i = 0; i < result->numel; ++i) {                     \
+                float va = TO_FLOAT(pa[i]);                                  \
+                pr[i] = FROM_FLOAT(apply_unary_float_op(va, op));            \
+            }                                                                \
+        } while (0)
+
+    switch (a->dtype) {
+        case FLOAT32: {
+            const float *pa = (const float *)a_data;
+            float *pr = (float *)out_data;
+#if defined(__ARM_NEON) || defined(__ARM_NEON__)
+            switch (op) {
+                case TENSOR_OP_NEG:
+                    NEON_UNARY_FLOAT32_LOOP(vnegq_f32(va), -pa[i]);
+                    break;
+                case TENSOR_OP_EXP:
+                    for (size_t i = 0; i < result->numel; ++i) pr[i] = expf(pa[i]);
+                    break;
+                case TENSOR_OP_SQRT:
+#if defined(__aarch64__)
+                    NEON_UNARY_FLOAT32_LOOP(vsqrtq_f32(va), sqrtf(pa[i]));
+#else
+                    for (size_t i = 0; i < result->numel; ++i) pr[i] = sqrtf(pa[i]);
+#endif
+                    break;
+                case TENSOR_OP_SIN:
+                    for (size_t i = 0; i < result->numel; ++i) pr[i] = sinf(pa[i]);
+                    break;
+                case TENSOR_OP_COS:
+                    for (size_t i = 0; i < result->numel; ++i) pr[i] = cosf(pa[i]);
+                    break;
+                default:
+                    for (size_t i = 0; i < result->numel; ++i) pr[i] = 0.0f;
+                    break;
+            }
+#else
+            for (size_t i = 0; i < result->numel; ++i) {
+                pr[i] = apply_unary_float_op(pa[i], op);
+            }
+#endif
+            break;
+        }
+        case FLOAT16:
+            APPLY_FLOAT_UNARY(u16, f16_to_float, float_to_f16);
+            break;
+        case BFLOAT16:
+            APPLY_FLOAT_UNARY(u16, bf16_to_float, float_to_bf16);
+            break;
+        case INT64: {
+            const i64 *pa = (const i64 *)a_data;
+            i64 *pr = (i64 *)out_data;
+#if defined(__ARM_NEON) || defined(__ARM_NEON__)
+            int64x2_t zero = vdupq_n_s64(0);
+            NEON_UNARY_I64_LOOP(vsubq_s64(zero, va), -pa[i]);
+#else
+            for (size_t i = 0; i < result->numel; ++i) {
+                pr[i] = APPLY_INT_UNARY_OP(pa[i], op);
+            }
+#endif
+            break;
+        }
+        case INT32: {
+            const i32 *pa = (const i32 *)a_data;
+            i32 *pr = (i32 *)out_data;
+#if defined(__ARM_NEON) || defined(__ARM_NEON__)
+            int32x4_t zero = vdupq_n_s32(0);
+            NEON_UNARY_I32_LOOP(vsubq_s32(zero, va), -pa[i]);
+#else
+            for (size_t i = 0; i < result->numel; ++i) {
+                pr[i] = APPLY_INT_UNARY_OP(pa[i], op);
+            }
+#endif
+            break;
+        }
+        case INT8: {
+            const i8 *pa = (const i8 *)a_data;
+            i8 *pr = (i8 *)out_data;
+#if defined(__ARM_NEON) || defined(__ARM_NEON__)
+            int8x16_t zero = vdupq_n_s8(0);
+            NEON_UNARY_I8_LOOP(vsubq_s8(zero, va), -pa[i]);
+#else
+            for (size_t i = 0; i < result->numel; ++i) {
+                pr[i] = APPLY_INT_UNARY_OP(pa[i], op);
+            }
+#endif
+            break;
+        }
+        case BOOL: {
+            const bool *pa = (const bool *)a_data;
+            bool *pr = (bool *)out_data;
+#if defined(__ARM_NEON) || defined(__ARM_NEON__)
+            uint8x16_t one = vdupq_n_u8(1);
+            NEON_UNARY_BOOL_LOOP(veorq_u8(va, one), !pa[i]);
+#else
+            for (size_t i = 0; i < result->numel; ++i) {
+                pr[i] = !pa[i];
+            }
+#endif
+            break;
+        }
+        default:
+            tensor_free(result);
+            return TENSOR_ERR_UNSUPPORTED;
+    }
+
+    #undef APPLY_FLOAT_UNARY
+#if defined(__ARM_NEON) || defined(__ARM_NEON__)
+    #undef NEON_UNARY_BOOL_LOOP
+    #undef NEON_UNARY_I8_LOOP
+    #undef NEON_UNARY_I32_LOOP
+    #undef NEON_UNARY_I64_LOOP
+    #undef NEON_UNARY_FLOAT32_LOOP
+#endif
+
+    *out = result;
+    return TENSOR_OK;
+}

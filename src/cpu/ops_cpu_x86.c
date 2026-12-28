@@ -301,3 +301,208 @@ TensorStatus tensor_binary_cpu_op(Tensor **out, Tensor *a, Tensor *b, TensorOpKi
     *out = result;
     return TENSOR_OK;
 }
+
+
+static inline float apply_unary_float_op(float a, TensorOpKind op) {
+    switch (op) {
+        case TENSOR_OP_NEG: return -a;
+        case TENSOR_OP_EXP: return expf(a);
+        case TENSOR_OP_SQRT: return sqrtf(a);
+        case TENSOR_OP_SIN: return sinf(a);
+        case TENSOR_OP_COS: return cosf(a);
+        default: return 0.0f;
+    }
+}
+
+#define APPLY_INT_UNARY_OP(a, op) \
+    ((op) == TENSOR_OP_NEG ? -(a) : (a))
+
+#if defined(__SSE2__)
+#define SSE_U_LOADI(ptr) _mm_loadu_si128(ptr)
+#define SSE_U_STOREI(ptr, val) _mm_storeu_si128(ptr, val)
+
+#define SSE_UNARY_LOOP(STEP, TYPE, LOAD, STORE, VEC_EXPR, SCALAR_EXPR)               \
+    do {                                                                             \
+        size_t i = 0;                                                                \
+        for (; i + (STEP) <= result->numel; i += (STEP)) {                           \
+            TYPE va = LOAD((const __m128i *)(pa + i));                               \
+            STORE((__m128i *)(pr + i), (VEC_EXPR));                                  \
+        }                                                                            \
+        for (; i < result->numel; ++i) {                                             \
+            pr[i] = (SCALAR_EXPR);                                                   \
+        }                                                                            \
+    } while (0)
+
+#define SSE_UNARY_FLOAT32_LOOP(VEC_EXPR, SCALAR_EXPR)                                \
+    do {                                                                             \
+        size_t i = 0;                                                                \
+        for (; i + 4 <= result->numel; i += 4) {                                     \
+            __m128 va = _mm_loadu_ps(pa + i);                                        \
+            _mm_storeu_ps(pr + i, (VEC_EXPR));                                       \
+        }                                                                            \
+        for (; i < result->numel; ++i) {                                             \
+            pr[i] = (SCALAR_EXPR);                                                   \
+        }                                                                            \
+    } while (0)
+
+#define SSE_UNARY_I64_LOOP(VEC_EXPR, SCALAR_EXPR)                                    \
+    SSE_UNARY_LOOP(2, __m128i, SSE_U_LOADI, SSE_U_STOREI, VEC_EXPR, SCALAR_EXPR)
+#define SSE_UNARY_I32_LOOP(VEC_EXPR, SCALAR_EXPR)                                    \
+    SSE_UNARY_LOOP(4, __m128i, SSE_U_LOADI, SSE_U_STOREI, VEC_EXPR, SCALAR_EXPR)
+#define SSE_UNARY_I8_LOOP(VEC_EXPR, SCALAR_EXPR)                                     \
+    SSE_UNARY_LOOP(16, __m128i, SSE_U_LOADI, SSE_U_STOREI, VEC_EXPR, SCALAR_EXPR)
+#define SSE_UNARY_BOOL_LOOP(VEC_EXPR, SCALAR_EXPR)                                   \
+    SSE_UNARY_LOOP(16, __m128i, SSE_U_LOADI, SSE_U_STOREI, VEC_EXPR, SCALAR_EXPR)
+#endif
+
+TensorStatus tensor_unary_op(Tensor **out, Tensor *a, TensorOpKind op) {
+    if (!out) return TENSOR_ERR_NULL_PTR;
+    *out = NULL;
+    if (!a || !a->storage) return TENSOR_ERR_NULL_PTR;
+    if (a->device.type != CPU) return TENSOR_ERR_UNSUPPORTED;
+
+    bool a_contiguous = false;
+    TensorStatus status = tensor_is_contiguous(a, &a_contiguous);
+    if (status != TENSOR_OK) return status;
+    if (!a_contiguous) return TENSOR_ERR_NOT_CONTIGUOUS;
+
+    size_t ele_size = dtype_size(a->dtype);
+    if (ele_size == 0) return TENSOR_ERR_UNSUPPORTED;
+
+    bool is_float = a->dtype == FLOAT32 || a->dtype == FLOAT16 || a->dtype == BFLOAT16;
+    if (op != TENSOR_OP_NEG && !is_float) return TENSOR_ERR_UNSUPPORTED;
+
+    if (a->numel > 0 && !a->storage->data_ptr) return TENSOR_ERR_NULL_PTR;
+
+    Tensor *result = NULL;
+    status = tensor_create(&result, a->dtype, a->ndim, a->shape, a->device.type);
+    if (status != TENSOR_OK) return status;
+
+    if (result->numel == 0) {
+        *out = result;
+        return TENSOR_OK;
+    }
+
+    const char *a_data = (const char *)a->storage->data_ptr + a->offset * ele_size;
+    char *out_data = (char *)result->storage->data_ptr;
+
+    #define APPLY_FLOAT_UNARY(TYPE, TO_FLOAT, FROM_FLOAT)                    \
+        do {                                                                 \
+            const TYPE *pa = (const TYPE *)a_data;                           \
+            TYPE *pr = (TYPE *)out_data;                                     \
+            for (size_t i = 0; i < result->numel; ++i) {                     \
+                float va = TO_FLOAT(pa[i]);                                  \
+                pr[i] = FROM_FLOAT(apply_unary_float_op(va, op));            \
+            }                                                                \
+        } while (0)
+
+    switch (a->dtype) {
+        case FLOAT32: {
+            const float *pa = (const float *)a_data;
+            float *pr = (float *)out_data;
+#if defined(__SSE2__)
+            switch (op) {
+                case TENSOR_OP_NEG:
+                    SSE_UNARY_FLOAT32_LOOP(_mm_xor_ps(va, _mm_set1_ps(-0.0f)), -pa[i]);
+                    break;
+                case TENSOR_OP_EXP:
+                    for (size_t i = 0; i < result->numel; ++i) pr[i] = expf(pa[i]);
+                    break;
+                case TENSOR_OP_SQRT:
+                    SSE_UNARY_FLOAT32_LOOP(_mm_sqrt_ps(va), sqrtf(pa[i]));
+                    break;
+                case TENSOR_OP_SIN:
+                    for (size_t i = 0; i < result->numel; ++i) pr[i] = sinf(pa[i]);
+                    break;
+                case TENSOR_OP_COS:
+                    for (size_t i = 0; i < result->numel; ++i) pr[i] = cosf(pa[i]);
+                    break;
+                default:
+                    for (size_t i = 0; i < result->numel; ++i) pr[i] = 0.0f;
+                    break;
+            }
+#else
+            for (size_t i = 0; i < result->numel; ++i) {
+                pr[i] = apply_unary_float_op(pa[i], op);
+            }
+#endif
+            break;
+        }
+        case FLOAT16:
+            APPLY_FLOAT_UNARY(u16, f16_to_float, float_to_f16);
+            break;
+        case BFLOAT16:
+            APPLY_FLOAT_UNARY(u16, bf16_to_float, float_to_bf16);
+            break;
+        case INT64: {
+            const i64 *pa = (const i64 *)a_data;
+            i64 *pr = (i64 *)out_data;
+#if defined(__SSE2__)
+            const __m128i zero = _mm_setzero_si128();
+            SSE_UNARY_I64_LOOP(_mm_sub_epi64(zero, va), -pa[i]);
+#else
+            for (size_t i = 0; i < result->numel; ++i) {
+                pr[i] = APPLY_INT_UNARY_OP(pa[i], op);
+            }
+#endif
+            break;
+        }
+        case INT32: {
+            const i32 *pa = (const i32 *)a_data;
+            i32 *pr = (i32 *)out_data;
+#if defined(__SSE2__)
+            const __m128i zero = _mm_setzero_si128();
+            SSE_UNARY_I32_LOOP(_mm_sub_epi32(zero, va), -pa[i]);
+#else
+            for (size_t i = 0; i < result->numel; ++i) {
+                pr[i] = APPLY_INT_UNARY_OP(pa[i], op);
+            }
+#endif
+            break;
+        }
+        case INT8: {
+            const i8 *pa = (const i8 *)a_data;
+            i8 *pr = (i8 *)out_data;
+#if defined(__SSE2__)
+            const __m128i zero = _mm_setzero_si128();
+            SSE_UNARY_I8_LOOP(_mm_sub_epi8(zero, va), -pa[i]);
+#else
+            for (size_t i = 0; i < result->numel; ++i) {
+                pr[i] = APPLY_INT_UNARY_OP(pa[i], op);
+            }
+#endif
+            break;
+        }
+        case BOOL: {
+            const bool *pa = (const bool *)a_data;
+            bool *pr = (bool *)out_data;
+#if defined(__SSE2__)
+            const __m128i one = _mm_set1_epi8(1);
+            SSE_UNARY_BOOL_LOOP(_mm_xor_si128(va, one), !pa[i]);
+#else
+            for (size_t i = 0; i < result->numel; ++i) {
+                pr[i] = !pa[i];
+            }
+#endif
+            break;
+        }
+        default:
+            tensor_free(result);
+            return TENSOR_ERR_UNSUPPORTED;
+    }
+
+    #undef APPLY_FLOAT_UNARY
+#if defined(__SSE2__)
+    #undef SSE_UNARY_BOOL_LOOP
+    #undef SSE_UNARY_I8_LOOP
+    #undef SSE_UNARY_I32_LOOP
+    #undef SSE_UNARY_I64_LOOP
+    #undef SSE_UNARY_FLOAT32_LOOP
+    #undef SSE_UNARY_LOOP
+    #undef SSE_U_STOREI
+    #undef SSE_U_LOADI
+#endif
+
+    *out = result;
+    return TENSOR_OK;
+}

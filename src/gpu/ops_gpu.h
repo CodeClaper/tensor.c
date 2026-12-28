@@ -8,6 +8,7 @@ extern "C" {
 #endif
 
 TensorStatus tensor_binary_gpu_op(Tensor **out, Tensor *a, Tensor *b, TensorOpKind op);
+TensorStatus tensor_unary_gpu_op(Tensor **out, Tensor *a, TensorOpKind op);
 
 #ifdef __cplusplus
 }

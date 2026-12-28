@@ -158,6 +158,53 @@ __global__ void binary_bool_kernel(const bool *a, const bool *b, bool *out,
     }
 }
 
+
+__device__ static inline float gpu_apply_unary_float(float va, TensorOpKind op) {
+    switch (op) {
+        case TENSOR_OP_NEG: return -va;
+        case TENSOR_OP_EXP: return expf(va);
+        case TENSOR_OP_SQRT: return sqrtf(va);
+        case TENSOR_OP_SIN: return sinf(va);
+        case TENSOR_OP_COS: return cosf(va);
+        default: return 0.0f;
+    }
+}
+
+__global__ void unary_float32_kernel(const float *a, float *out,
+                                     size_t n, TensorOpKind op) {
+    size_t i = (size_t)blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= n) return;
+    out[i] = gpu_apply_unary_float(a[i], op);
+}
+
+__global__ void unary_f16_kernel(const u16 *a, u16 *out,
+                                 size_t n, TensorOpKind op) {
+    size_t i = (size_t)blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= n) return;
+    out[i] = gpu_float_to_f16(gpu_apply_unary_float(gpu_f16_to_float(a[i]), op));
+}
+
+__global__ void unary_bf16_kernel(const u16 *a, u16 *out,
+                                  size_t n, TensorOpKind op) {
+    size_t i = (size_t)blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= n) return;
+    out[i] = gpu_float_to_bf16(gpu_apply_unary_float(gpu_bf16_to_float(a[i]), op));
+}
+
+template <typename T>
+__global__ void unary_int_kernel(const T *a, T *out,
+                                 size_t n, TensorOpKind op) {
+    size_t i = (size_t)blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= n) return;
+    out[i] = (op == TENSOR_OP_NEG) ? (T)(-a[i]) : a[i];
+}
+
+__global__ void unary_bool_kernel(const bool *a, bool *out, size_t n) {
+    size_t i = (size_t)blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= n) return;
+    out[i] = !a[i];
+}
+
 #ifdef __cplusplus
 extern "C"
 #endif
@@ -243,6 +290,89 @@ TensorStatus tensor_binary_gpu_op(Tensor **out, Tensor *a, Tensor *b, TensorOpKi
         case BOOL:
             binary_bool_kernel<<<(unsigned int)blocks, (unsigned int)threads>>>(
                 (const bool *)a_data, (const bool *)b_data, (bool *)out_data, n, op);
+            break;
+        default:
+            tensor_free(result);
+            return TENSOR_ERR_UNSUPPORTED;
+    }
+
+    cudaError_t err = cudaGetLastError();
+    if (err != cudaSuccess) {
+        tensor_free(result);
+        return err == cudaErrorMemoryAllocation ? TENSOR_ERR_OUT_OF_MEMORY : TENSOR_ERR_UNSUPPORTED;
+    }
+
+    *out = result;
+    return TENSOR_OK;
+}
+
+
+#ifdef __cplusplus
+extern "C"
+#endif
+TensorStatus tensor_unary_gpu_op(Tensor **out, Tensor *a, TensorOpKind op) {
+    if (!out) return TENSOR_ERR_NULL_PTR;
+    *out = NULL;
+    if (!a || !a->storage) return TENSOR_ERR_NULL_PTR;
+    if (a->device.type != CUDA) return TENSOR_ERR_UNSUPPORTED;
+
+    bool a_contiguous = false;
+    TensorStatus status = tensor_is_contiguous(a, &a_contiguous);
+    if (status != TENSOR_OK) return status;
+    if (!a_contiguous) return TENSOR_ERR_NOT_CONTIGUOUS;
+
+    size_t ele_size = dtype_size(a->dtype);
+    if (ele_size == 0) return TENSOR_ERR_UNSUPPORTED;
+
+    bool is_float = a->dtype == FLOAT32 || a->dtype == FLOAT16 || a->dtype == BFLOAT16;
+    if (op != TENSOR_OP_NEG && !is_float) return TENSOR_ERR_UNSUPPORTED;
+
+    if (a->numel > 0 && !a->storage->data_ptr) return TENSOR_ERR_NULL_PTR;
+
+    Tensor *result = NULL;
+    status = tensor_create(&result, a->dtype, a->ndim, a->shape, a->device.type);
+    if (status != TENSOR_OK) return status;
+
+    if (result->numel == 0) {
+        *out = result;
+        return TENSOR_OK;
+    }
+
+    const char *a_data = (const char *)a->storage->data_ptr + a->offset * ele_size;
+    char *out_data = (char *)result->storage->data_ptr;
+
+    const size_t n = result->numel;
+    const size_t threads = 256;
+    const size_t blocks = (n + threads - 1) / threads;
+
+    switch (a->dtype) {
+        case FLOAT32:
+            unary_float32_kernel<<<(unsigned int)blocks, (unsigned int)threads>>>(
+                (const float *)a_data, (float *)out_data, n, op);
+            break;
+        case FLOAT16:
+            unary_f16_kernel<<<(unsigned int)blocks, (unsigned int)threads>>>(
+                (const u16 *)a_data, (u16 *)out_data, n, op);
+            break;
+        case BFLOAT16:
+            unary_bf16_kernel<<<(unsigned int)blocks, (unsigned int)threads>>>(
+                (const u16 *)a_data, (u16 *)out_data, n, op);
+            break;
+        case INT64:
+            unary_int_kernel<i64><<<(unsigned int)blocks, (unsigned int)threads>>>(
+                (const i64 *)a_data, (i64 *)out_data, n, op);
+            break;
+        case INT32:
+            unary_int_kernel<i32><<<(unsigned int)blocks, (unsigned int)threads>>>(
+                (const i32 *)a_data, (i32 *)out_data, n, op);
+            break;
+        case INT8:
+            unary_int_kernel<i8><<<(unsigned int)blocks, (unsigned int)threads>>>(
+                (const i8 *)a_data, (i8 *)out_data, n, op);
+            break;
+        case BOOL:
+            unary_bool_kernel<<<(unsigned int)blocks, (unsigned int)threads>>>(
+                (const bool *)a_data, (bool *)out_data, n);
             break;
         default:
             tensor_free(result);
