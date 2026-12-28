@@ -1,6 +1,9 @@
 #include "ops_cpu.h"
 #include "../tensor_core.h"
 #include "../tensor_utils.h"
+#if defined(__ARM_NEON) || defined(__ARM_NEON__)
+#include <arm_neon.h>
+#endif
 
 static inline float apply_float_op(float a, float b, TensorOpKind op) {
     switch (op) {
@@ -16,6 +19,73 @@ static inline float apply_float_op(float a, float b, TensorOpKind op) {
     ((op) == TENSOR_OP_ADD ? (a) + (b) :                            \
      (op) == TENSOR_OP_SUB ? (a) - (b) :                            \
      (op) == TENSOR_OP_MUL ? (a) * (b) : (a) / (b))
+
+#if defined(__ARM_NEON) || defined(__ARM_NEON__)
+#define NEON_FLOAT32_LOOP(VEC_EXPR, SCALAR_EXPR)                                     \
+    do {                                                                             \
+        size_t i = 0;                                                                \
+        for (; i + 4 <= result->numel; i += 4) {                                     \
+            float32x4_t va = vld1q_f32(pa + i);                                      \
+            float32x4_t vb = vld1q_f32(pb + i);                                      \
+            vst1q_f32(pr + i, (VEC_EXPR));                                           \
+        }                                                                            \
+        for (; i < result->numel; ++i) {                                             \
+            pr[i] = (SCALAR_EXPR);                                                   \
+        }                                                                            \
+    } while (0)
+
+#define NEON_I64_LOOP(VEC_EXPR, SCALAR_EXPR)                                         \
+    do {                                                                             \
+        size_t i = 0;                                                                \
+        for (; i + 2 <= result->numel; i += 2) {                                     \
+            int64x2_t va = vld1q_s64(pa + i);                                        \
+            int64x2_t vb = vld1q_s64(pb + i);                                        \
+            vst1q_s64(pr + i, (VEC_EXPR));                                           \
+        }                                                                            \
+        for (; i < result->numel; ++i) {                                             \
+            pr[i] = (SCALAR_EXPR);                                                   \
+        }                                                                            \
+    } while (0)
+
+#define NEON_I32_LOOP(VEC_EXPR, SCALAR_EXPR)                                         \
+    do {                                                                             \
+        size_t i = 0;                                                                \
+        for (; i + 4 <= result->numel; i += 4) {                                     \
+            int32x4_t va = vld1q_s32(pa + i);                                        \
+            int32x4_t vb = vld1q_s32(pb + i);                                        \
+            vst1q_s32(pr + i, (VEC_EXPR));                                           \
+        }                                                                            \
+        for (; i < result->numel; ++i) {                                             \
+            pr[i] = (SCALAR_EXPR);                                                   \
+        }                                                                            \
+    } while (0)
+
+#define NEON_I8_LOOP(VEC_EXPR, SCALAR_EXPR)                                          \
+    do {                                                                             \
+        size_t i = 0;                                                                \
+        for (; i + 16 <= result->numel; i += 16) {                                   \
+            int8x16_t va = vld1q_s8(pa + i);                                         \
+            int8x16_t vb = vld1q_s8(pb + i);                                         \
+            vst1q_s8(pr + i, (VEC_EXPR));                                            \
+        }                                                                            \
+        for (; i < result->numel; ++i) {                                             \
+            pr[i] = (SCALAR_EXPR);                                                   \
+        }                                                                            \
+    } while (0)
+
+#define NEON_BOOL_LOOP(VEC_EXPR, SCALAR_EXPR)                                        \
+    do {                                                                             \
+        size_t i = 0;                                                                \
+        for (; i + 16 <= result->numel; i += 16) {                                   \
+            uint8x16_t va = vld1q_u8((const uint8_t *)(pa + i));                     \
+            uint8x16_t vb = vld1q_u8((const uint8_t *)(pb + i));                     \
+            vst1q_u8((uint8_t *)(pr + i), (VEC_EXPR));                               \
+        }                                                                            \
+        for (; i < result->numel; ++i) {                                             \
+            pr[i] = (SCALAR_EXPR);                                                   \
+        }                                                                            \
+    } while (0)
+#endif
 
 TensorStatus tensor_binary_cpu_op(Tensor **out, Tensor *a, Tensor *b, TensorOpKind op) {
     if (!out) return TENSOR_ERR_NULL_PTR;
@@ -79,9 +149,33 @@ TensorStatus tensor_binary_cpu_op(Tensor **out, Tensor *a, Tensor *b, TensorOpKi
             const float *pa = (const float *)a_data;
             const float *pb = (const float *)b_data;
             float *pr = (float *)out_data;
+#if defined(__ARM_NEON) || defined(__ARM_NEON__)
+            switch (op) {
+                case TENSOR_OP_ADD:
+                    NEON_FLOAT32_LOOP(vaddq_f32(va, vb), pa[i] + pb[i]);
+                    break;
+                case TENSOR_OP_SUB:
+                    NEON_FLOAT32_LOOP(vsubq_f32(va, vb), pa[i] - pb[i]);
+                    break;
+                case TENSOR_OP_MUL:
+                    NEON_FLOAT32_LOOP(vmulq_f32(va, vb), pa[i] * pb[i]);
+                    break;
+                case TENSOR_OP_DIV:
+#if defined(__aarch64__)
+                    NEON_FLOAT32_LOOP(vdivq_f32(va, vb), pa[i] / pb[i]);
+#else
+                    for (size_t i = 0; i < result->numel; ++i) pr[i] = pa[i] / pb[i];
+#endif
+                    break;
+                default:
+                    for (size_t i = 0; i < result->numel; ++i) pr[i] = 0.0f;
+                    break;
+            }
+#else
             for (size_t i = 0; i < result->numel; ++i) {
                 pr[i] = apply_float_op(pa[i], pb[i], op);
             }
+#endif
             break;
         }
         case FLOAT16:
@@ -94,33 +188,103 @@ TensorStatus tensor_binary_cpu_op(Tensor **out, Tensor *a, Tensor *b, TensorOpKi
             const i64 *pa = (const i64 *)a_data;
             const i64 *pb = (const i64 *)b_data;
             i64 *pr = (i64 *)out_data;
+#if defined(__ARM_NEON) || defined(__ARM_NEON__)
+            switch (op) {
+                case TENSOR_OP_ADD:
+                    NEON_I64_LOOP(vaddq_s64(va, vb), pa[i] + pb[i]);
+                    break;
+                case TENSOR_OP_SUB:
+                    NEON_I64_LOOP(vsubq_s64(va, vb), pa[i] - pb[i]);
+                    break;
+                case TENSOR_OP_MUL:
+                    for (size_t i = 0; i < result->numel; ++i) pr[i] = pa[i] * pb[i];
+                    break;
+                default:
+                    for (size_t i = 0; i < result->numel; ++i) pr[i] = pa[i] / pb[i];
+                    break;
+            }
+#else
             for (size_t i = 0; i < result->numel; ++i) {
                 pr[i] = APPLY_INT_OP(pa[i], pb[i], op);
             }
+#endif
             break;
         }
         case INT32: {
             const i32 *pa = (const i32 *)a_data;
             const i32 *pb = (const i32 *)b_data;
             i32 *pr = (i32 *)out_data;
+#if defined(__ARM_NEON) || defined(__ARM_NEON__)
+            switch (op) {
+                case TENSOR_OP_ADD:
+                    NEON_I32_LOOP(vaddq_s32(va, vb), pa[i] + pb[i]);
+                    break;
+                case TENSOR_OP_SUB:
+                    NEON_I32_LOOP(vsubq_s32(va, vb), pa[i] - pb[i]);
+                    break;
+                case TENSOR_OP_MUL:
+                    NEON_I32_LOOP(vmulq_s32(va, vb), pa[i] * pb[i]);
+                    break;
+                default:
+                    for (size_t i = 0; i < result->numel; ++i) pr[i] = pa[i] / pb[i];
+                    break;
+            }
+#else
             for (size_t i = 0; i < result->numel; ++i) {
                 pr[i] = APPLY_INT_OP(pa[i], pb[i], op);
             }
+#endif
             break;
         }
         case INT8: {
             const i8 *pa = (const i8 *)a_data;
             const i8 *pb = (const i8 *)b_data;
             i8 *pr = (i8 *)out_data;
+#if defined(__ARM_NEON) || defined(__ARM_NEON__)
+            switch (op) {
+                case TENSOR_OP_ADD:
+                    NEON_I8_LOOP(vaddq_s8(va, vb), pa[i] + pb[i]);
+                    break;
+                case TENSOR_OP_SUB:
+                    NEON_I8_LOOP(vsubq_s8(va, vb), pa[i] - pb[i]);
+                    break;
+                case TENSOR_OP_MUL:
+                    NEON_I8_LOOP(vmulq_s8(va, vb), pa[i] * pb[i]);
+                    break;
+                default:
+                    for (size_t i = 0; i < result->numel; ++i) pr[i] = pa[i] / pb[i];
+                    break;
+            }
+#else
             for (size_t i = 0; i < result->numel; ++i) {
                 pr[i] = APPLY_INT_OP(pa[i], pb[i], op);
             }
+#endif
             break;
         }
         case BOOL: {
             const bool *pa = (const bool *)a_data;
             const bool *pb = (const bool *)b_data;
             bool *pr = (bool *)out_data;
+#if defined(__ARM_NEON) || defined(__ARM_NEON__)
+            switch (op) {
+                case TENSOR_OP_ADD:
+                    NEON_BOOL_LOOP(vorrq_u8(va, vb), pa[i] || pb[i]);
+                    break;
+                case TENSOR_OP_SUB:
+                    NEON_BOOL_LOOP(vbicq_u8(va, vb), pa[i] && !pb[i]);
+                    break;
+                case TENSOR_OP_MUL:
+                    NEON_BOOL_LOOP(vandq_u8(va, vb), pa[i] && pb[i]);
+                    break;
+                case TENSOR_OP_DIV:
+                    NEON_BOOL_LOOP(vandq_u8(va, vb), pb[i] ? pa[i] : false);
+                    break;
+                default:
+                    tensor_free(result);
+                    return TENSOR_ERR_UNSUPPORTED;
+            }
+#else
             for (size_t i = 0; i < result->numel; ++i) {
                 switch (op) {
                     case TENSOR_OP_ADD: pr[i] = pa[i] || pb[i]; break;
@@ -130,6 +294,7 @@ TensorStatus tensor_binary_cpu_op(Tensor **out, Tensor *a, Tensor *b, TensorOpKi
                     default: return TENSOR_ERR_UNSUPPORTED;
                 }
             }
+#endif
             break;
         }
         default:
@@ -138,6 +303,13 @@ TensorStatus tensor_binary_cpu_op(Tensor **out, Tensor *a, Tensor *b, TensorOpKi
     }
 
     #undef APPLY_FLOAT
+#if defined(__ARM_NEON) || defined(__ARM_NEON__)
+    #undef NEON_BOOL_LOOP
+    #undef NEON_I8_LOOP
+    #undef NEON_I32_LOOP
+    #undef NEON_I64_LOOP
+    #undef NEON_FLOAT32_LOOP
+#endif
 
     *out = result;
     return TENSOR_OK;
