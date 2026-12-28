@@ -1,24 +1,10 @@
 #include "tensorce_ops.h"
+#include "tensor.h"
 #include "tensor_core.h"
 #include "tensor_utils.h"
 #include <stddef.h>
 #include <stdlib.h>
 #include <string.h>
-
-typedef enum {
-    TENSOR_OP_ADD,
-    TENSOR_OP_SUB,
-    TENSOR_OP_MUL,
-    TENSOR_OP_DIV,
-} TensorOpKind;
-
-typedef enum {
-    TENSOR_OP_NEG,
-    TENSOR_OP_EXP,
-    TENSOR_OP_SQRT,
-    TENSOR_OP_SIN,
-    TENSOR_OP_COS,
-} TensorUnaryOpKind;
 
 static inline float apply_float_op(float a, float b, TensorOpKind op) {
     switch (op) {
@@ -139,6 +125,7 @@ static TensorStatus tensor_binary_op(Tensor **out, Tensor *a, Tensor *b, TensorO
                     case TENSOR_OP_SUB: pr[i] = pa[i] && !pb[i]; break;
                     case TENSOR_OP_MUL: pr[i] = pa[i] && pb[i]; break;
                     case TENSOR_OP_DIV: pr[i] = pb[i] ? pa[i] : false; break;
+                    default: return TENSOR_ERR_UNSUPPORTED;
                 }
             }
             break;
@@ -154,7 +141,7 @@ static TensorStatus tensor_binary_op(Tensor **out, Tensor *a, Tensor *b, TensorO
     return TENSOR_OK;
 }
 
-static inline float apply_unary_float_op(float a, TensorUnaryOpKind op) {
+static inline float apply_unary_float_op(float a, TensorOpKind op) {
     switch (op) {
         case TENSOR_OP_NEG: return -a;
         case TENSOR_OP_EXP: return expf(a);
@@ -168,7 +155,7 @@ static inline float apply_unary_float_op(float a, TensorUnaryOpKind op) {
 #define APPLY_INT_UNARY_OP(a, op) \
     ((op) == TENSOR_OP_NEG ? -(a) : (a))
 
-static TensorStatus tensor_unary_op(Tensor **out, Tensor *a, TensorUnaryOpKind op) {
+static TensorStatus tensor_unary_op(Tensor **out, Tensor *a, TensorOpKind op) {
     if (!out) return TENSOR_ERR_NULL_PTR;
     *out = NULL;
     if (!a || !a->storage) return TENSOR_ERR_NULL_PTR;

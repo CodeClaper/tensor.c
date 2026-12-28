@@ -35,6 +35,18 @@ typedef enum DType {
     BOOL,
 } DType;
 
+typedef enum {
+    TENSOR_OP_ADD,
+    TENSOR_OP_SUB,
+    TENSOR_OP_MUL,
+    TENSOR_OP_DIV,
+    TENSOR_OP_NEG,
+    TENSOR_OP_EXP,
+    TENSOR_OP_SQRT,
+    TENSOR_OP_SIN,
+    TENSOR_OP_COS,
+} TensorOpKind;
+
 typedef enum DeviceType {
     CPU,
     CUDA,
