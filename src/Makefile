@@ -15,7 +15,17 @@ LDLIBS   ?= -lm
 
 LIB    := libtensor.a
 LIB_SO := libtensor.so
-SRCS_C := $(wildcard *.c) $(wildcard cpu/*.c)
+
+ARCH := $(shell uname -m)
+ifeq ($(filter x86_64 amd64 i386 i486 i586 i686,$(ARCH)),$(ARCH))
+CPU_ARCH_SRC := cpu/ops_cpu_x86.c
+else ifneq ($(filter aarch64 arm%,$(ARCH)),)
+CPU_ARCH_SRC := cpu/ops_cpu_arm.c
+else
+$(error Unsupported CPU architecture: $(ARCH))
+endif
+
+SRCS_C := $(wildcard *.c) $(filter-out cpu/ops_cpu_x86.c cpu/ops_cpu_arm.c,$(wildcard cpu/*.c)) $(CPU_ARCH_SRC)
 SRCS_CU := $(wildcard gpu/*.cu)
 OBJS   := $(SRCS_C:.c=.o) $(SRCS_CU:.cu=.o)
 DEPS   := $(OBJS:.o=.d)
