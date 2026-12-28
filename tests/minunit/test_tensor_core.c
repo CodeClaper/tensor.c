@@ -409,6 +409,129 @@ MU_TEST(test_tensor_create_ones_invalid) {
     mu_check(bad == NULL);
 }
 
+MU_TEST(test_tensor_create_from_data_float32) {
+    i64 shape[] = {3};
+    float source[] = {1.5f, -2.25f, 3.0f};
+    Tensor *t = NULL;
+
+    mu_assert_int_eq(TENSOR_OK, tensor_create_from_data(&t, FLOAT32, 1, shape, source));
+    mu_check(t != NULL);
+    mu_assert_int_eq(1, (int)t->ndim);
+    mu_assert_int_eq(3, (int)t->numel);
+    mu_assert_int_eq(3, (int)t->shape[0]);
+    mu_assert_int_eq(1, (int)t->stride[0]);
+    mu_assert_int_eq(FLOAT32, (int)t->dtype);
+    mu_check(t->storage != NULL);
+    mu_check(t->storage->data_ptr != NULL);
+    mu_check(t->storage->data_ptr != (void *)source);
+    mu_check(t->is_contiguous);
+
+    float *data = (float *)t->storage->data_ptr;
+    for (i64 i = 0; i < 3; ++i) {
+        mu_assert_double_eq((double)source[i], (double)data[i]);
+    }
+
+    source[0] = 99.0f;
+    mu_assert_double_eq(1.5, (double)data[0]);
+
+    tensor_free(t);
+}
+
+MU_TEST(test_tensor_create_from_data_2d) {
+    i64 shape[] = {2, 3};
+    i32 source[] = {10, 20, 30, 40, 50, 60};
+    Tensor *t = NULL;
+
+    mu_assert_int_eq(TENSOR_OK, tensor_create_from_data(&t, INT32, 2, shape, source));
+    mu_check(t != NULL);
+    mu_assert_int_eq(2, (int)t->ndim);
+    mu_assert_int_eq(6, (int)t->numel);
+    mu_assert_int_eq(2, (int)t->shape[0]);
+    mu_assert_int_eq(3, (int)t->shape[1]);
+    mu_assert_int_eq(3, (int)t->stride[0]);
+    mu_assert_int_eq(1, (int)t->stride[1]);
+    mu_assert_int_eq(INT32, (int)t->dtype);
+
+    i32 *data = (i32 *)t->storage->data_ptr;
+    for (i64 i = 0; i < 6; ++i) {
+        mu_assert_int_eq(source[i], data[i]);
+    }
+
+    tensor_free(t);
+}
+
+MU_TEST(test_tensor_create_from_data_dtypes) {
+    i64 shape[] = {4};
+    DType dtypes[] = {FLOAT32, FLOAT16, BFLOAT16, INT64, INT32, INT8, BOOL};
+    void *sources[] = {
+        (float[]){1.0f, -2.0f, 3.5f, 0.0f},
+        (u16[]){0x3c00, 0x4000, 0xbc00, 0x0000},
+        (u16[]){0x3f80, 0x4000, 0xbf80, 0x0000},
+        (i64[]){1, -2, 3, 4},
+        (i32[]){10, -20, 30, 40},
+        (i8[]){-1, 0, 1, 2},
+        (bool[]){true, false, true, false},
+    };
+    i64 num_dtypes = (i64)(sizeof(dtypes) / sizeof(dtypes[0]));
+
+    for (i64 d = 0; d < num_dtypes; ++d) {
+        Tensor *t = NULL;
+        mu_assert_int_eq(TENSOR_OK,
+                         tensor_create_from_data(&t, dtypes[d], 1, shape, sources[d]));
+        mu_check(t != NULL);
+        mu_assert_int_eq(4, (int)t->numel);
+        mu_assert_int_eq((int)dtypes[d], (int)t->dtype);
+        mu_check(memcmp(t->storage->data_ptr, sources[d], t->storage->bytes) == 0);
+        tensor_free(t);
+    }
+}
+
+MU_TEST(test_tensor_create_from_data_scalar_and_empty) {
+    float scalar_source = 42.0f;
+    Tensor *scalar = NULL;
+    mu_assert_int_eq(TENSOR_OK,
+                     tensor_create_from_data(&scalar, FLOAT32, 0, NULL, &scalar_source));
+    mu_check(scalar != NULL);
+    mu_assert_int_eq(0, (int)scalar->ndim);
+    mu_assert_int_eq(1, (int)scalar->numel);
+    mu_assert_double_eq(42.0, (double)*(float *)scalar->storage->data_ptr);
+    tensor_free(scalar);
+
+    i64 empty_shape[] = {0, 3};
+    float dummy = 0.0f;
+    Tensor *empty = NULL;
+    mu_assert_int_eq(TENSOR_OK,
+                     tensor_create_from_data(&empty, FLOAT32, 2, empty_shape, &dummy));
+    mu_check(empty != NULL);
+    mu_assert_int_eq(2, (int)empty->ndim);
+    mu_assert_int_eq(0, (int)empty->numel);
+    mu_assert_int_eq(0, (int)empty->storage->bytes);
+    tensor_free(empty);
+}
+
+MU_TEST(test_tensor_create_from_data_invalid) {
+    i64 shape[] = {2, 3};
+    float source[] = {1.0f, 2.0f, 3.0f, 4.0f, 5.0f, 6.0f};
+    Tensor *bad = NULL;
+
+    mu_assert_int_eq(TENSOR_ERR_NULL_PTR,
+                     tensor_create_from_data(NULL, FLOAT32, 1, shape, source));
+    mu_assert_int_eq(TENSOR_ERR_NULL_PTR,
+                     tensor_create_from_data(&bad, FLOAT32, 1, shape, NULL));
+    mu_check(bad == NULL);
+    mu_assert_int_eq(TENSOR_ERR_INVALID_DIM,
+                     tensor_create_from_data(&bad, FLOAT32, -1, shape, source));
+    mu_assert_int_eq(TENSOR_ERR_INVALID_DIM,
+                     tensor_create_from_data(&bad, FLOAT32, TENSOR_MAX_DIM + 1, shape, source));
+    mu_assert_int_eq(TENSOR_ERR_NULL_PTR,
+                     tensor_create_from_data(&bad, FLOAT32, 1, NULL, source));
+    mu_assert_int_eq(TENSOR_ERR_INVALID_DIM,
+                     tensor_create_from_data(&bad, FLOAT32, 1, (i64[]){-1}, source));
+    mu_assert_int_eq(TENSOR_ERR_UNSUPPORTED,
+                     tensor_create_from_data(&bad, (DType)999, 1, shape, source));
+    mu_check(bad == NULL);
+}
+
 MU_TEST(test_tensor_is_contiguous_0d) {
     Tensor *t = make_tensor(FLOAT32, 0, NULL);
 
@@ -736,6 +859,11 @@ MU_TEST_SUITE(test_suite) {
     MU_RUN_TEST(test_tensor_create_ones_dtypes);
     MU_RUN_TEST(test_tensor_create_ones_scalar_and_empty);
     MU_RUN_TEST(test_tensor_create_ones_invalid);
+    MU_RUN_TEST(test_tensor_create_from_data_float32);
+    MU_RUN_TEST(test_tensor_create_from_data_2d);
+    MU_RUN_TEST(test_tensor_create_from_data_dtypes);
+    MU_RUN_TEST(test_tensor_create_from_data_scalar_and_empty);
+    MU_RUN_TEST(test_tensor_create_from_data_invalid);
     MU_RUN_TEST(test_tensor_is_contiguous_0d);
     MU_RUN_TEST(test_tensor_is_contiguous_1d);
     MU_RUN_TEST(test_tensor_is_contiguous_2d);
