@@ -1,33 +1,17 @@
 #include "tensor_core.h"
 #include "tensor.h"
 #include "tensor_utils.h"
+#include "cpu/cpu.h"
+#include "gpu/gpu.h"
 #include <stddef.h>
 #include <stdint.h>
 #include <string.h>
 #include <stdlib.h>
 
-#define TENSOR_MEM_ALIGNMENT 64
-
-static void *aligned_malloc(size_t size, size_t alignment) {
-    size_t aligned_size = (size + alignment - 1) & ~(alignment -1);
-#if defined(_MSC_VER)
-    return _aligned_malloc(aligned_size, alignment);
-#else
-    return aligned_alloc(alignment, aligned_size);
-#endif
-}
-
-static void aligned_free(void *ptr) {
-#if defined(_MSC_VER)
-    _aligned_free(ptr);
-#else
-    free(ptr);
-#endif
-}
-
 TensorStatus tensor_create(Tensor **out, DType dtype, i64 ndim, i64 *shape, DeviceType device) {
     if (!out) return TENSOR_ERR_NULL_PTR;
     *out = NULL;
+    if (device != CPU && device != CUDA) return TENSOR_ERR_UNSUPPORTED;
 
     if (ndim < 0 || ndim > TENSOR_MAX_DIM) return TENSOR_ERR_INVALID_DIM;
     if (ndim > 0 && shape == NULL) return TENSOR_ERR_NULL_PTR;
@@ -60,11 +44,22 @@ TensorStatus tensor_create(Tensor **out, DType dtype, i64 ndim, i64 *shape, Devi
 
     void *data = NULL;
     if (bytes > 0) {
-        data = aligned_malloc(bytes, TENSOR_MEM_ALIGNMENT);
-        if (!data) {
+        TensorStatus status = TENSOR_OK;
+        switch (device) {
+            case CPU:
+                status = cpu_malloc(&data, bytes);
+                break;
+            case CUDA:
+                status = gpu_malloc(&data, bytes);
+                break;
+            default:
+                status = TENSOR_ERR_UNSUPPORTED;
+                break;
+        }
+        if (status != TENSOR_OK) {
             free(storage);
             free(tensor);
-            return TENSOR_ERR_OUT_OF_MEMORY;
+            return status;
         }
     }
 
@@ -280,7 +275,16 @@ void tensor_free(Tensor *tensor) {
     if (storage) {
         if (--storage->ref_count <= 0) {
             if (storage->data_ptr) {
-                aligned_free(storage->data_ptr);
+                switch (storage->device.type) {
+                    case CPU:
+                        cpu_free(storage->data_ptr);
+                        break;
+                    case CUDA:
+                        gpu_free(storage->data_ptr);
+                        break;
+                    default:
+                        break;
+                }
             }
             free(storage);
         }
