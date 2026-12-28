@@ -14,9 +14,7 @@ static TensorStatus tensor_binary_op(Tensor **out, Tensor *a, Tensor *b, TensorO
     if (!a || !b || !a->storage || !b->storage) return TENSOR_ERR_NULL_PTR;
 
     if (a->dtype != b->dtype) return TENSOR_ERR_DTYPE_MISMATCH;
-    if (a->device.type != b->device.type || a->device.index != b->device.index) {
-        return TENSOR_ERR_DEVICE_MISMATCH;
-    }
+    if (a->device.type != b->device.type || a->device.index != b->device.index) return TENSOR_ERR_DEVICE_MISMATCH;
 
     switch (a->device.type) {
         case CPU:

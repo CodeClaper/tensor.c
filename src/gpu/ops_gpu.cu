@@ -214,14 +214,10 @@ TensorStatus tensor_binary_gpu_op(Tensor **out, Tensor *a, Tensor *b, TensorOpKi
     if (!a || !b || !a->storage || !b->storage) return TENSOR_ERR_NULL_PTR;
 
     if (op != TENSOR_OP_ADD && op != TENSOR_OP_SUB &&
-        op != TENSOR_OP_MUL && op != TENSOR_OP_DIV) {
-        return TENSOR_ERR_UNSUPPORTED;
-    }
+        op != TENSOR_OP_MUL && op != TENSOR_OP_DIV) return TENSOR_ERR_UNSUPPORTED;
 
     if (a->dtype != b->dtype) return TENSOR_ERR_DTYPE_MISMATCH;
-    if (a->device.type != b->device.type || a->device.index != b->device.index) {
-        return TENSOR_ERR_DEVICE_MISMATCH;
-    }
+    if (a->device.type != b->device.type || a->device.index != b->device.index) return TENSOR_ERR_DEVICE_MISMATCH;
     if (a->device.type != CUDA) return TENSOR_ERR_UNSUPPORTED;
 
     if (a->ndim != b->ndim) return TENSOR_ERR_SHAPE_MISMATCH;
