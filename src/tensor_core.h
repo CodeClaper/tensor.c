@@ -12,6 +12,7 @@ TensorStatus tensor_create_from_data(Tensor **out, DType dtype, i64 ndim, i64 *s
 TensorStatus tensor_is_contiguous(Tensor *tensor, bool *out);
 TensorStatus tensor_get_ptr(Tensor *tensor, i64 *indices, void **out);
 TensorStatus tensor_set_ptr(Tensor *tensor, i64 *indices, void *value);
+TensorStatus tensor_to_device(Tensor **out, Tensor *tensor, Device device);
 void tensor_free(Tensor *tensor);
 
 #endif

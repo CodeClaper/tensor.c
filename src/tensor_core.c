@@ -262,6 +262,74 @@ TensorStatus tensor_set_ptr(Tensor *tensor, i64 *indices, void *value) {
     return TENSOR_OK;
 }
 
+TensorStatus tensor_to_device(Tensor **out, Tensor *tensor, Device device) {
+    if (!out) return TENSOR_ERR_NULL_PTR;
+    *out = NULL;
+    if (!tensor || !tensor->storage) return TENSOR_ERR_NULL_PTR;
+    if (device.type != CPU && device.type != CUDA) return TENSOR_ERR_UNSUPPORTED;
+
+    size_t bytes = tensor->storage->bytes;
+    if (bytes > 0 && !tensor->storage->data_ptr) return TENSOR_ERR_NULL_PTR;
+
+    Tensor *result = (Tensor *)calloc(1, sizeof(Tensor));
+    if (!result) return TENSOR_ERR_OUT_OF_MEMORY;
+
+    Storage *storage = (Storage *)calloc(1, sizeof(Storage));
+    if (!storage) {
+        free(result);
+        return TENSOR_ERR_OUT_OF_MEMORY;
+    }
+
+    void *data = NULL;
+    if (bytes > 0) {
+        TensorStatus status = (device.type == CPU)
+            ? cpu_malloc(&data, bytes)
+            : gpu_malloc(&data, bytes);
+        if (status != TENSOR_OK) {
+            free(storage);
+            free(result);
+            return status;
+        }
+
+        if (tensor->storage->device.type == CPU && device.type == CPU) {
+            memcpy(data, tensor->storage->data_ptr, bytes);
+            status = TENSOR_OK;
+        } else {
+            status = gpu_memcpy(data, tensor->storage->data_ptr, bytes,
+                                device.type, tensor->storage->device.type);
+        }
+        if (status != TENSOR_OK) {
+            if (device.type == CPU) cpu_free(data);
+            else gpu_free(data);
+            free(storage);
+            free(result);
+            return status;
+        }
+    }
+
+    storage->data_ptr = data;
+    storage->bytes = bytes;
+    storage->device = device;
+    storage->ref_count = 1;
+
+    result->storage = storage;
+    result->offset = tensor->offset;
+    result->ndim = tensor->ndim;
+    memcpy(result->shape, tensor->shape, sizeof(result->shape));
+    memcpy(result->stride, tensor->stride, sizeof(result->stride));
+    result->numel = tensor->numel;
+    result->dtype = tensor->dtype;
+    result->device = device;
+    result->is_contiguous = tensor->is_contiguous;
+    result->requires_grad = tensor->requires_grad;
+    result->is_view = tensor->is_view;
+    result->grad = NULL;
+    result->grad_fn = NULL;
+
+    *out = result;
+    return TENSOR_OK;
+}
+
 void tensor_free(Tensor *tensor) {
     if (!tensor) return;
 
