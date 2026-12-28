@@ -8,9 +8,10 @@ TensorStatus tensor_create(Tensor **out, DType dtype, i64 ndim, i64 *shape);
 TensorStatus tensor_create_randn(Tensor **out, DType dtype, i64 ndim, i64 *shape);
 TensorStatus tensor_create_zeros(Tensor **out, DType dtype, i64 ndim, i64 *shape);
 TensorStatus tensor_create_ones(Tensor **out, DType dtype, i64 ndim, i64 *shape);
-void tensor_free(Tensor *tensor);
+TensorStatus tensor_create_from_data(Tensor **out, DType dtype, i64 ndim, i64 *shape, const void *data_ptr);
 TensorStatus tensor_is_contiguous(Tensor *tensor, bool *out);
 TensorStatus tensor_get_ptr(Tensor *tensor, i64 *indices, void **out);
 TensorStatus tensor_set_ptr(Tensor *tensor, i64 *indices, void *value);
+void tensor_free(Tensor *tensor);
 
 #endif

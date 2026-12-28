@@ -149,7 +149,6 @@ TensorStatus tensor_create_zeros(Tensor **out, DType dtype, i64 ndim, i64 *shape
     return TENSOR_OK;
 }
 
-
 TensorStatus tensor_create_ones(Tensor **out, DType dtype, i64 ndim, i64 *shape) {
     if (!out) return TENSOR_ERR_NULL_PTR;
     *out = NULL;
@@ -197,27 +196,12 @@ TensorStatus tensor_create_ones(Tensor **out, DType dtype, i64 ndim, i64 *shape)
     return TENSOR_OK;
 }
 
-void tensor_free(Tensor *tensor) {
-    if (!tensor) return;
-
-    /* Free accumulated gradient (guarding against a self-reference). */
-    if (tensor->grad && tensor->grad != tensor) {
-        tensor_free(tensor->grad);
-        tensor->grad = NULL;
-    }
-
-    Storage *storage = tensor->storage;
-    if (storage) {
-        if (--storage->ref_count <= 0) {
-            if (storage->data_ptr) {
-                aligned_free(storage->data_ptr);
-            }
-            free(storage);
-        }
-        tensor->storage = NULL;
-    }
-
-    free(tensor);
+TensorStatus tensor_create_from_data(Tensor **out, DType dtype, i64 ndim, i64 *shape, const void *data_ptr) {
+    if (data_ptr == NULL) return TENSOR_ERR_NULL_PTR;
+    TensorStatus status = tensor_create(out, dtype, ndim, shape);
+    if (status != TENSOR_OK) return status;
+    memcpy((*out)->storage->data_ptr, data_ptr, (*out)->storage->bytes);
+    return TENSOR_OK;
 }
 
 TensorStatus tensor_is_contiguous(Tensor *tensor, bool *out) {
@@ -281,4 +265,27 @@ TensorStatus tensor_set_ptr(Tensor *tensor, i64 *indices, void *value) {
            (tensor->offset + element_offset) * ele_size,
            value, ele_size);
     return TENSOR_OK;
+}
+
+void tensor_free(Tensor *tensor) {
+    if (!tensor) return;
+
+    /* Free accumulated gradient (guarding against a self-reference). */
+    if (tensor->grad && tensor->grad != tensor) {
+        tensor_free(tensor->grad);
+        tensor->grad = NULL;
+    }
+
+    Storage *storage = tensor->storage;
+    if (storage) {
+        if (--storage->ref_count <= 0) {
+            if (storage->data_ptr) {
+                aligned_free(storage->data_ptr);
+            }
+            free(storage);
+        }
+        tensor->storage = NULL;
+    }
+
+    free(tensor);
 }
