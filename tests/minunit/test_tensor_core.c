@@ -1,6 +1,7 @@
 #include "minunit.h"
 #include "tensor_core.h"
 #include "tensor_view.h"
+#include <cuda_runtime.h>
 
 static Tensor *make_tensor_device(DType dtype, i64 ndim, i64 *shape, DeviceType device) {
     Tensor *t = NULL;
@@ -933,6 +934,336 @@ MU_TEST(test_tensor_set_get_ptr_empty) {
     tensor_free(t);
 }
 
+MU_TEST(test_tensor_to_device_cpu_to_cuda) {
+    i64 shape[] = {2, 3};
+    Tensor *cpu = make_tensor(FLOAT32, 2, shape);
+    mu_check(cpu != NULL);
+    float values[] = {1.5f, -2.25f, 3.0f, 4.5f, -5.0f, 6.25f};
+    memcpy(cpu->storage->data_ptr, values, sizeof(values));
+    void *old_data = cpu->storage->data_ptr;
+
+    Device cuda = {CUDA, 0};
+    Tensor *gpu = NULL;
+    mu_assert_int_eq(TENSOR_OK, tensor_to_device(&gpu, cpu, cuda));
+    mu_check(gpu != NULL);
+    mu_check(gpu != cpu);
+    mu_check(gpu->storage != cpu->storage);
+    mu_check(gpu->storage != NULL);
+    mu_check(gpu->storage->data_ptr != NULL);
+    mu_assert_int_eq(CUDA, (int)gpu->device.type);
+    mu_assert_int_eq(0, (int)gpu->device.index);
+    mu_assert_int_eq(CUDA, (int)gpu->storage->device.type);
+    mu_assert_int_eq(0, (int)gpu->storage->device.index);
+    mu_assert_int_eq(1, gpu->storage->ref_count);
+    mu_assert_int_eq(2, (int)gpu->ndim);
+    mu_assert_int_eq(6, (int)gpu->numel);
+    mu_assert_int_eq(2, (int)gpu->shape[0]);
+    mu_assert_int_eq(3, (int)gpu->shape[1]);
+    mu_assert_int_eq(3, (int)gpu->stride[0]);
+    mu_assert_int_eq(1, (int)gpu->stride[1]);
+    mu_assert_int_eq(FLOAT32, (int)gpu->dtype);
+    mu_check(gpu->is_contiguous);
+
+    mu_assert_int_eq(CPU, (int)cpu->device.type);
+    mu_assert_int_eq(CPU, (int)cpu->storage->device.type);
+    mu_assert_int_eq(1, cpu->storage->ref_count);
+    mu_check(cpu->storage->data_ptr == old_data);
+    mu_check(memcmp(cpu->storage->data_ptr, values, sizeof(values)) == 0);
+
+    float host[6] = {0};
+    mu_assert_int_eq(cudaSuccess,
+                     cudaMemcpy(host, gpu->storage->data_ptr, sizeof(host), cudaMemcpyDeviceToHost));
+    mu_check(memcmp(host, values, sizeof(values)) == 0);
+
+    tensor_free(gpu);
+    tensor_free(cpu);
+}
+
+MU_TEST(test_tensor_to_device_cuda_to_cpu) {
+    i64 shape[] = {2, 3};
+    Tensor *gpu = make_tensor_device(FLOAT32, 2, shape, CUDA);
+    mu_check(gpu != NULL);
+    float values[] = {1.0f, 2.0f, 3.0f, 4.0f, 5.0f, 6.0f};
+    mu_assert_int_eq(cudaSuccess,
+                     cudaMemcpy(gpu->storage->data_ptr, values, sizeof(values), cudaMemcpyHostToDevice));
+    void *gpu_data = gpu->storage->data_ptr;
+
+    Device cpu_device = {CPU, 0};
+    Tensor *cpu = NULL;
+    mu_assert_int_eq(TENSOR_OK, tensor_to_device(&cpu, gpu, cpu_device));
+    mu_check(cpu != NULL);
+    mu_check(cpu != gpu);
+    mu_check(cpu->storage != gpu->storage);
+    mu_check(cpu->storage->data_ptr != NULL);
+    mu_check(cpu->storage->data_ptr != gpu_data);
+    mu_assert_int_eq(CPU, (int)cpu->device.type);
+    mu_assert_int_eq(CPU, (int)cpu->storage->device.type);
+    mu_assert_int_eq(1, cpu->storage->ref_count);
+    mu_assert_int_eq(2, (int)cpu->ndim);
+    mu_assert_int_eq(6, (int)cpu->numel);
+    mu_assert_int_eq(2, (int)cpu->shape[0]);
+    mu_assert_int_eq(3, (int)cpu->shape[1]);
+    mu_check(memcmp(cpu->storage->data_ptr, values, sizeof(values)) == 0);
+
+    mu_assert_int_eq(CUDA, (int)gpu->device.type);
+    mu_assert_int_eq(CUDA, (int)gpu->storage->device.type);
+    mu_assert_int_eq(1, gpu->storage->ref_count);
+    mu_check(gpu->storage->data_ptr == gpu_data);
+    float host[6] = {0};
+    mu_assert_int_eq(cudaSuccess,
+                     cudaMemcpy(host, gpu->storage->data_ptr, sizeof(host), cudaMemcpyDeviceToHost));
+    mu_check(memcmp(host, values, sizeof(values)) == 0);
+
+    tensor_free(cpu);
+    tensor_free(gpu);
+}
+
+MU_TEST(test_tensor_to_device_cuda_to_cuda) {
+    i64 shape[] = {2, 3};
+    Tensor *gpu = make_tensor_device(FLOAT32, 2, shape, CUDA);
+    mu_check(gpu != NULL);
+    float values[] = {1.5f, 2.5f, 3.5f, 4.5f, 5.5f, 6.5f};
+    mu_assert_int_eq(cudaSuccess,
+                     cudaMemcpy(gpu->storage->data_ptr, values, sizeof(values), cudaMemcpyHostToDevice));
+    void *old_data = gpu->storage->data_ptr;
+
+    Device cuda = {CUDA, 0};
+    Tensor *gpu_copy = NULL;
+    mu_assert_int_eq(TENSOR_OK, tensor_to_device(&gpu_copy, gpu, cuda));
+    mu_check(gpu_copy != NULL);
+    mu_check(gpu_copy != gpu);
+    mu_check(gpu_copy->storage != gpu->storage);
+    mu_check(gpu_copy->storage->data_ptr != NULL);
+    mu_check(gpu_copy->storage->data_ptr != old_data);
+    mu_assert_int_eq(CUDA, (int)gpu_copy->device.type);
+    mu_assert_int_eq(CUDA, (int)gpu_copy->storage->device.type);
+    mu_assert_int_eq(1, gpu_copy->storage->ref_count);
+    mu_assert_int_eq(2, (int)gpu_copy->ndim);
+    mu_assert_int_eq(6, (int)gpu_copy->numel);
+    mu_assert_int_eq(2, (int)gpu_copy->shape[0]);
+    mu_assert_int_eq(3, (int)gpu_copy->shape[1]);
+    mu_assert_int_eq(3, (int)gpu_copy->stride[0]);
+    mu_assert_int_eq(1, (int)gpu_copy->stride[1]);
+    mu_assert_int_eq(FLOAT32, (int)gpu_copy->dtype);
+    mu_check(gpu_copy->is_contiguous);
+
+    mu_assert_int_eq(CUDA, (int)gpu->device.type);
+    mu_assert_int_eq(CUDA, (int)gpu->storage->device.type);
+    mu_assert_int_eq(1, gpu->storage->ref_count);
+    mu_check(gpu->storage->data_ptr == old_data);
+
+    float host[6] = {0};
+    mu_assert_int_eq(cudaSuccess,
+                     cudaMemcpy(host, gpu_copy->storage->data_ptr, sizeof(host), cudaMemcpyDeviceToHost));
+    mu_check(memcmp(host, values, sizeof(values)) == 0);
+
+    float changed = 99.0f;
+    mu_assert_int_eq(cudaSuccess,
+                     cudaMemcpy(gpu_copy->storage->data_ptr, &changed, sizeof(changed), cudaMemcpyHostToDevice));
+    tensor_free(gpu_copy);
+
+    mu_assert_int_eq(cudaSuccess,
+                     cudaMemcpy(host, gpu->storage->data_ptr, sizeof(host), cudaMemcpyDeviceToHost));
+    mu_check(memcmp(host, values, sizeof(values)) == 0);
+
+    tensor_free(gpu);
+}
+
+MU_TEST(test_tensor_to_device_same_device_copies) {
+    i64 shape[] = {4};
+    Tensor *src = make_tensor(INT32, 1, shape);
+    mu_check(src != NULL);
+    i32 values[] = {11, 22, 33, 44};
+    memcpy(src->storage->data_ptr, values, sizeof(values));
+    void *old_data = src->storage->data_ptr;
+
+    Device cpu_device = {CPU, 0};
+    Tensor *dst = NULL;
+    mu_assert_int_eq(TENSOR_OK, tensor_to_device(&dst, src, cpu_device));
+    mu_check(dst != NULL);
+    mu_check(dst != src);
+    mu_check(dst->storage != src->storage);
+    mu_check(dst->storage->data_ptr != old_data);
+    mu_assert_int_eq(CPU, (int)dst->device.type);
+    mu_assert_int_eq(CPU, (int)dst->storage->device.type);
+    mu_assert_int_eq(1, dst->storage->ref_count);
+    mu_assert_int_eq(4, (int)dst->numel);
+    mu_assert_int_eq(INT32, (int)dst->dtype);
+    mu_check(memcmp(dst->storage->data_ptr, values, sizeof(values)) == 0);
+
+    ((i32 *)dst->storage->data_ptr)[0] = 999;
+    mu_assert_int_eq(11, ((i32 *)src->storage->data_ptr)[0]);
+    mu_check(src->storage->data_ptr == old_data);
+
+    tensor_free(dst);
+    tensor_free(src);
+}
+
+MU_TEST(test_tensor_to_device_dtypes) {
+    i64 shape[] = {4};
+    DType dtypes[] = {FLOAT32, FLOAT16, BFLOAT16, INT64, INT32, INT8, BOOL};
+    i64 num_dtypes = (i64)(sizeof(dtypes) / sizeof(dtypes[0]));
+
+    for (i64 d = 0; d < num_dtypes; ++d) {
+        Tensor *src = make_ones(dtypes[d], 1, shape);
+        mu_check(src != NULL);
+        size_t bytes = src->storage->bytes;
+        unsigned char host[64] = {0};
+
+        Device cuda = {CUDA, 0};
+        Tensor *gpu = NULL;
+        mu_assert_int_eq(TENSOR_OK, tensor_to_device(&gpu, src, cuda));
+        mu_check(gpu != NULL);
+        mu_assert_int_eq((int)dtypes[d], (int)gpu->dtype);
+        mu_assert_int_eq(CUDA, (int)gpu->device.type);
+        mu_assert_int_eq((int)bytes, (int)gpu->storage->bytes);
+        mu_check(gpu->storage->data_ptr != NULL);
+        mu_assert_int_eq(cudaSuccess,
+                         cudaMemcpy(host, gpu->storage->data_ptr, bytes, cudaMemcpyDeviceToHost));
+        mu_check(memcmp(host, src->storage->data_ptr, bytes) == 0);
+
+        Device cpu_device = {CPU, 0};
+        Tensor *back = NULL;
+        mu_assert_int_eq(TENSOR_OK, tensor_to_device(&back, gpu, cpu_device));
+        mu_check(back != NULL);
+        mu_assert_int_eq((int)dtypes[d], (int)back->dtype);
+        mu_assert_int_eq(CPU, (int)back->device.type);
+        mu_check(memcmp(back->storage->data_ptr, src->storage->data_ptr, bytes) == 0);
+
+        tensor_free(back);
+        tensor_free(gpu);
+        tensor_free(src);
+    }
+}
+
+MU_TEST(test_tensor_to_device_empty_and_scalar) {
+    i64 empty_shape[] = {0, 3};
+    Tensor *empty = make_tensor(FLOAT32, 2, empty_shape);
+    mu_check(empty != NULL);
+    Device cuda = {CUDA, 0};
+    Tensor *gpu_empty = NULL;
+    mu_assert_int_eq(TENSOR_OK, tensor_to_device(&gpu_empty, empty, cuda));
+    mu_check(gpu_empty != NULL);
+    mu_assert_int_eq(CUDA, (int)gpu_empty->device.type);
+    mu_assert_int_eq(0, (int)gpu_empty->numel);
+    mu_assert_int_eq(0, (int)gpu_empty->storage->bytes);
+    mu_check(gpu_empty->storage->data_ptr == NULL);
+
+    Device cpu_device = {CPU, 0};
+    Tensor *cpu_empty = NULL;
+    mu_assert_int_eq(TENSOR_OK, tensor_to_device(&cpu_empty, gpu_empty, cpu_device));
+    mu_check(cpu_empty != NULL);
+    mu_assert_int_eq(CPU, (int)cpu_empty->device.type);
+    mu_assert_int_eq(0, (int)cpu_empty->numel);
+    mu_check(cpu_empty->storage->data_ptr == NULL);
+    tensor_free(cpu_empty);
+    tensor_free(gpu_empty);
+    tensor_free(empty);
+
+    Tensor *scalar = make_tensor(FLOAT32, 0, NULL);
+    mu_check(scalar != NULL);
+    float value = 42.0f;
+    mu_assert_int_eq(TENSOR_OK, tensor_set_ptr(scalar, NULL, &value));
+    Tensor *gpu_scalar = NULL;
+    mu_assert_int_eq(TENSOR_OK, tensor_to_device(&gpu_scalar, scalar, cuda));
+    mu_check(gpu_scalar != NULL);
+    mu_assert_int_eq(0, (int)gpu_scalar->ndim);
+    mu_assert_int_eq(1, (int)gpu_scalar->numel);
+    mu_assert_int_eq(CUDA, (int)gpu_scalar->device.type);
+    float host_value = 0.0f;
+    mu_assert_int_eq(cudaSuccess,
+                     cudaMemcpy(&host_value, gpu_scalar->storage->data_ptr,
+                                sizeof(host_value), cudaMemcpyDeviceToHost));
+    mu_assert_double_eq(42.0, (double)host_value);
+    mu_assert_double_eq(42.0, (double)*(float *)scalar->storage->data_ptr);
+    tensor_free(gpu_scalar);
+    tensor_free(scalar);
+}
+
+MU_TEST(test_tensor_to_device_preserves_view_layout) {
+    i64 shape[] = {2, 3};
+    Tensor *base = make_tensor(FLOAT32, 2, shape);
+    mu_check(base != NULL);
+    float values[] = {1.0f, 2.0f, 3.0f, 4.0f, 5.0f, 6.0f};
+    memcpy(base->storage->data_ptr, values, sizeof(values));
+    void *base_data = base->storage->data_ptr;
+
+    Tensor *view = make_transpose(base, 0, 1);
+    mu_check(view != NULL);
+    mu_assert_int_eq(2, base->storage->ref_count);
+
+    Device cuda = {CUDA, 0};
+    Tensor *gpu = NULL;
+    mu_assert_int_eq(TENSOR_OK, tensor_to_device(&gpu, view, cuda));
+    mu_check(gpu != NULL);
+    mu_check(gpu->storage != base->storage);
+    mu_check(gpu->storage != view->storage);
+    mu_assert_int_eq(1, gpu->storage->ref_count);
+    mu_assert_int_eq(CUDA, (int)gpu->device.type);
+    mu_assert_int_eq(CUDA, (int)gpu->storage->device.type);
+    mu_assert_int_eq(2, (int)gpu->ndim);
+    mu_assert_int_eq(3, (int)gpu->shape[0]);
+    mu_assert_int_eq(2, (int)gpu->shape[1]);
+    mu_assert_int_eq(1, (int)gpu->stride[0]);
+    mu_assert_int_eq(3, (int)gpu->stride[1]);
+    mu_check(!gpu->is_contiguous);
+    mu_assert_int_eq((int)view->offset, (int)gpu->offset);
+
+    mu_assert_int_eq(CPU, (int)base->device.type);
+    mu_assert_int_eq(CPU, (int)view->device.type);
+    mu_check(base->storage->data_ptr == base_data);
+    mu_assert_int_eq(2, base->storage->ref_count);
+    mu_assert_int_eq(2, view->storage->ref_count);
+    mu_check(memcmp(base->storage->data_ptr, values, sizeof(values)) == 0);
+
+    float host[6] = {0};
+    mu_assert_int_eq(cudaSuccess,
+                     cudaMemcpy(host, gpu->storage->data_ptr, sizeof(host), cudaMemcpyDeviceToHost));
+    mu_check(memcmp(host, values, sizeof(values)) == 0);
+
+    Tensor *back = NULL;
+    Device cpu_device = {CPU, 0};
+    mu_assert_int_eq(TENSOR_OK, tensor_to_device(&back, gpu, cpu_device));
+    mu_check(back != NULL);
+    mu_assert_int_eq(1, (int)back->stride[0]);
+    mu_assert_int_eq(3, (int)back->stride[1]);
+    mu_check(memcmp(back->storage->data_ptr, values, sizeof(values)) == 0);
+
+    tensor_free(back);
+    tensor_free(gpu);
+    tensor_free(view);
+    tensor_free(base);
+}
+
+MU_TEST(test_tensor_to_device_invalid) {
+    i64 shape[] = {4};
+    Tensor *t = make_tensor(FLOAT32, 1, shape);
+    mu_check(t != NULL);
+    Tensor *out = NULL;
+    Device cuda = {CUDA, 0};
+    Device metal = {METAL, 0};
+
+    mu_assert_int_eq(TENSOR_ERR_NULL_PTR, tensor_to_device(NULL, t, cuda));
+    out = (Tensor *)0x1;
+    mu_assert_int_eq(TENSOR_ERR_NULL_PTR, tensor_to_device(&out, NULL, cuda));
+    mu_check(out == NULL);
+    out = (Tensor *)0x1;
+    mu_assert_int_eq(TENSOR_ERR_UNSUPPORTED, tensor_to_device(&out, t, metal));
+    mu_check(out == NULL);
+    out = (Tensor *)0x1;
+    mu_assert_int_eq(TENSOR_ERR_UNSUPPORTED, tensor_to_device(&out, t, (Device){(DeviceType)999, 0}));
+    mu_check(out == NULL);
+
+    Storage *saved = t->storage;
+    t->storage = NULL;
+    out = (Tensor *)0x1;
+    mu_assert_int_eq(TENSOR_ERR_NULL_PTR, tensor_to_device(&out, t, cuda));
+    mu_check(out == NULL);
+    t->storage = saved;
+
+    tensor_free(t);
+}
+
 MU_TEST_SUITE(test_suite) {
     MU_RUN_TEST(test_tensor_create_1d);
     MU_RUN_TEST(test_tensor_create_2d);
@@ -981,6 +1312,14 @@ MU_TEST_SUITE(test_suite) {
     MU_RUN_TEST(test_tensor_get_ptr_invalid);
     MU_RUN_TEST(test_tensor_set_ptr_invalid);
     MU_RUN_TEST(test_tensor_set_get_ptr_empty);
+    MU_RUN_TEST(test_tensor_to_device_cpu_to_cuda);
+    MU_RUN_TEST(test_tensor_to_device_cuda_to_cpu);
+    MU_RUN_TEST(test_tensor_to_device_cuda_to_cuda);
+    MU_RUN_TEST(test_tensor_to_device_same_device_copies);
+    MU_RUN_TEST(test_tensor_to_device_dtypes);
+    MU_RUN_TEST(test_tensor_to_device_empty_and_scalar);
+    MU_RUN_TEST(test_tensor_to_device_preserves_view_layout);
+    MU_RUN_TEST(test_tensor_to_device_invalid);
 }
 
 int main(void) {
