@@ -1,0 +1,257 @@
+#include <cuda_runtime.h>
+#include "ops_gpu.h"
+extern "C" {
+#include "../tensor_core.h"
+}
+#include "../tensor_utils.h"
+
+__device__ static inline float gpu_apply_binary_float(float va, float vb, TensorOpKind op) {
+    switch (op) {
+        case TENSOR_OP_ADD: return va + vb;
+        case TENSOR_OP_SUB: return va - vb;
+        case TENSOR_OP_MUL: return va * vb;
+        case TENSOR_OP_DIV: return va / vb;
+        default: return 0.0f;
+    }
+}
+
+__device__ static inline u16 gpu_float_to_f16(float value) {
+    u32 bits = __float_as_uint(value);
+
+    u32 sign = (bits >> 16) & 0x8000u;
+    i32 exp = (i32)((bits >> 23) & 0xffu);
+    u32 mant = bits & 0x7fffffu;
+
+    if (exp == 0xff) {
+        if (mant != 0) return (u16)(sign | 0x7e00u);
+        return (u16)(sign | 0x7c00u);
+    }
+
+    i32 new_exp = exp - 127 + 15;
+    if (new_exp >= 31) return (u16)(sign | 0x7c00u);
+
+    if (new_exp <= 0) {
+        if (new_exp < -10) return (u16)sign;
+        mant |= 0x800000u;
+        i32 shift = 14 - new_exp;
+        u32 half_mant = mant >> shift;
+        u32 rem = mant & ((1u << shift) - 1u);
+        u32 halfway = 1u << (shift - 1);
+        if (rem > halfway || (rem == halfway && (half_mant & 1u))) {
+            half_mant++;
+        }
+        return (u16)(sign | half_mant);
+    }
+
+    u32 half_mant = mant >> 13;
+    u32 rem = mant & 0x1fffu;
+    if (rem > 0x1000u || (rem == 0x1000u && (half_mant & 1u))) {
+        half_mant++;
+        if (half_mant == 0x400u) {
+            half_mant = 0;
+            new_exp++;
+        }
+    }
+    if (new_exp >= 31) return (u16)(sign | 0x7c00u);
+
+    return (u16)(sign | ((u32)new_exp << 10) | half_mant);
+}
+
+__device__ static inline float gpu_f16_to_float(u16 h) {
+    u32 sign = (u32)(h & 0x8000u) << 16;
+    u32 exp = (h >> 10) & 0x1fu;
+    u32 mant = h & 0x3ffu;
+    u32 bits;
+
+    if (exp == 0) {
+        if (mant == 0) {
+            bits = sign;
+        } else {
+            exp = 127 - 15 + 1;
+            while ((mant & 0x400u) == 0) {
+                mant <<= 1;
+                exp--;
+            }
+            mant &= 0x3ffu;
+            bits = sign | (exp << 23) | (mant << 13);
+        }
+    } else if (exp == 31) {
+        bits = sign | 0x7f800000u | (mant << 13);
+    } else {
+        bits = sign | ((exp + (127 - 15)) << 23) | (mant << 13);
+    }
+
+    return __uint_as_float(bits);
+}
+
+__device__ static inline u16 gpu_float_to_bf16(float value) {
+    u32 bits = __float_as_uint(value);
+
+    if ((bits & 0x7fffffffu) > 0x7f800000u) {
+        return (u16)((bits >> 16) | 0x0040u);
+    }
+    u32 rounding = 0x7fffu + ((bits >> 16) & 1u);
+    return (u16)((bits + rounding) >> 16);
+}
+
+__device__ static inline float gpu_bf16_to_float(u16 h) {
+    u32 bits = (u32)h << 16;
+    return __uint_as_float(bits);
+}
+
+__global__ void binary_float32_kernel(const float *a, const float *b, float *out,
+                                      size_t n, TensorOpKind op) {
+    size_t i = (size_t)blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= n) return;
+    out[i] = gpu_apply_binary_float(a[i], b[i], op);
+}
+
+__global__ void binary_f16_kernel(const u16 *a, const u16 *b, u16 *out,
+                                  size_t n, TensorOpKind op) {
+    size_t i = (size_t)blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= n) return;
+    float va = gpu_f16_to_float(a[i]);
+    float vb = gpu_f16_to_float(b[i]);
+    out[i] = gpu_float_to_f16(gpu_apply_binary_float(va, vb, op));
+}
+
+__global__ void binary_bf16_kernel(const u16 *a, const u16 *b, u16 *out,
+                                   size_t n, TensorOpKind op) {
+    size_t i = (size_t)blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= n) return;
+    float va = gpu_bf16_to_float(a[i]);
+    float vb = gpu_bf16_to_float(b[i]);
+    out[i] = gpu_float_to_bf16(gpu_apply_binary_float(va, vb, op));
+}
+
+template <typename T>
+__device__ static inline T gpu_apply_binary_int(T va, T vb, TensorOpKind op) {
+    switch (op) {
+        case TENSOR_OP_ADD: return va + vb;
+        case TENSOR_OP_SUB: return va - vb;
+        case TENSOR_OP_MUL: return va * vb;
+        case TENSOR_OP_DIV: return va / vb;
+        default: return (T)0;
+    }
+}
+
+template <typename T>
+__global__ void binary_int_kernel(const T *a, const T *b, T *out,
+                                  size_t n, TensorOpKind op) {
+    size_t i = (size_t)blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= n) return;
+    out[i] = gpu_apply_binary_int<T>(a[i], b[i], op);
+}
+
+__global__ void binary_bool_kernel(const bool *a, const bool *b, bool *out,
+                                   size_t n, TensorOpKind op) {
+    size_t i = (size_t)blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= n) return;
+    bool va = a[i];
+    bool vb = b[i];
+    switch (op) {
+        case TENSOR_OP_ADD: out[i] = va || vb; break;
+        case TENSOR_OP_SUB: out[i] = va && !vb; break;
+        case TENSOR_OP_MUL: out[i] = va && vb; break;
+        case TENSOR_OP_DIV: out[i] = vb ? va : false; break;
+        default: break;
+    }
+}
+
+#ifdef __cplusplus
+extern "C"
+#endif
+TensorStatus tensor_binary_gpu_op(Tensor **out, Tensor *a, Tensor *b, TensorOpKind op) {
+    if (!out) return TENSOR_ERR_NULL_PTR;
+    *out = NULL;
+    if (!a || !b || !a->storage || !b->storage) return TENSOR_ERR_NULL_PTR;
+
+    if (op != TENSOR_OP_ADD && op != TENSOR_OP_SUB &&
+        op != TENSOR_OP_MUL && op != TENSOR_OP_DIV) {
+        return TENSOR_ERR_UNSUPPORTED;
+    }
+
+    if (a->dtype != b->dtype) return TENSOR_ERR_DTYPE_MISMATCH;
+    if (a->device.type != CUDA || b->device.type != CUDA) return TENSOR_ERR_UNSUPPORTED;
+
+    if (a->ndim != b->ndim) return TENSOR_ERR_SHAPE_MISMATCH;
+    for (i64 i = 0; i < a->ndim; ++i) {
+        if (a->shape[i] != b->shape[i]) return TENSOR_ERR_SHAPE_MISMATCH;
+    }
+    if (a->numel != b->numel) return TENSOR_ERR_SHAPE_MISMATCH;
+
+    bool a_contiguous = false;
+    bool b_contiguous = false;
+    TensorStatus status = tensor_is_contiguous(a, &a_contiguous);
+    if (status != TENSOR_OK) return status;
+    status = tensor_is_contiguous(b, &b_contiguous);
+    if (status != TENSOR_OK) return status;
+    if (!a_contiguous || !b_contiguous) return TENSOR_ERR_NOT_CONTIGUOUS;
+
+    size_t ele_size = dtype_size(a->dtype);
+    if (ele_size == 0) return TENSOR_ERR_UNSUPPORTED;
+
+    if (a->numel > 0 && (!a->storage->data_ptr || !b->storage->data_ptr)) {
+        return TENSOR_ERR_NULL_PTR;
+    }
+
+    Tensor *result = NULL;
+    status = tensor_create(&result, a->dtype, a->ndim, a->shape, a->device.type);
+    if (status != TENSOR_OK) return status;
+
+    if (result->numel == 0) {
+        *out = result;
+        return TENSOR_OK;
+    }
+
+    const char *a_data = (const char *)a->storage->data_ptr + a->offset * ele_size;
+    const char *b_data = (const char *)b->storage->data_ptr + b->offset * ele_size;
+    char *out_data = (char *)result->storage->data_ptr;
+
+    const size_t n = result->numel;
+    const size_t threads = 256;
+    const size_t blocks = (n + threads - 1) / threads;
+
+    switch (a->dtype) {
+        case FLOAT32:
+            binary_float32_kernel<<<(unsigned int)blocks, (unsigned int)threads>>>(
+                (const float *)a_data, (const float *)b_data, (float *)out_data, n, op);
+            break;
+        case FLOAT16:
+            binary_f16_kernel<<<(unsigned int)blocks, (unsigned int)threads>>>(
+                (const u16 *)a_data, (const u16 *)b_data, (u16 *)out_data, n, op);
+            break;
+        case BFLOAT16:
+            binary_bf16_kernel<<<(unsigned int)blocks, (unsigned int)threads>>>(
+                (const u16 *)a_data, (const u16 *)b_data, (u16 *)out_data, n, op);
+            break;
+        case INT64:
+            binary_int_kernel<i64><<<(unsigned int)blocks, (unsigned int)threads>>>(
+                (const i64 *)a_data, (const i64 *)b_data, (i64 *)out_data, n, op);
+            break;
+        case INT32:
+            binary_int_kernel<i32><<<(unsigned int)blocks, (unsigned int)threads>>>(
+                (const i32 *)a_data, (const i32 *)b_data, (i32 *)out_data, n, op);
+            break;
+        case INT8:
+            binary_int_kernel<i8><<<(unsigned int)blocks, (unsigned int)threads>>>(
+                (const i8 *)a_data, (const i8 *)b_data, (i8 *)out_data, n, op);
+            break;
+        case BOOL:
+            binary_bool_kernel<<<(unsigned int)blocks, (unsigned int)threads>>>(
+                (const bool *)a_data, (const bool *)b_data, (bool *)out_data, n, op);
+            break;
+        default:
+            tensor_free(result);
+            return TENSOR_ERR_UNSUPPORTED;
+    }
+
+    cudaError_t err = cudaGetLastError();
+    if (err != cudaSuccess) {
+        tensor_free(result);
+        return err == cudaErrorMemoryAllocation ? TENSOR_ERR_OUT_OF_MEMORY : TENSOR_ERR_UNSUPPORTED;
+    }
+
+    *out = result;
+    return TENSOR_OK;
+}

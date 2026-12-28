@@ -1,0 +1,16 @@
+#ifndef __OPS_GPU_H__
+#define __OPS_GPU_H__
+
+#include "../tensor.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+TensorStatus tensor_binary_gpu_op(Tensor **out, Tensor *a, Tensor *b, TensorOpKind op);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif

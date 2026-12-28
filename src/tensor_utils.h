@@ -7,7 +7,7 @@
 #include "tensor.h"
 
 /* Get dtype name. */
-static inline char *dtype_name(DType dtype) {
+static inline const char *dtype_name(DType dtype) {
     switch (dtype) {
         case FLOAT32:   return "float32";
         case FLOAT16:   return "float16";
