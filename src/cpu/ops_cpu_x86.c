@@ -1,6 +1,9 @@
 #include "ops_cpu.h"
 #include "../tensor_core.h"
 #include "../tensor_utils.h"
+#if defined(__SSE2__)
+#include <emmintrin.h>
+#endif
 
 static inline float apply_float_op(float a, float b, TensorOpKind op) {
     switch (op) {
@@ -16,6 +19,61 @@ static inline float apply_float_op(float a, float b, TensorOpKind op) {
     ((op) == TENSOR_OP_ADD ? (a) + (b) :                            \
      (op) == TENSOR_OP_SUB ? (a) - (b) :                            \
      (op) == TENSOR_OP_MUL ? (a) * (b) : (a) / (b))
+
+#if defined(__SSE2__)
+static inline __m128i sse_mullo_epi32(__m128i a, __m128i b) {
+    __m128i even = _mm_mul_epu32(a, b);
+    __m128i odd = _mm_mul_epu32(_mm_srli_si128(a, 4), _mm_srli_si128(b, 4));
+    even = _mm_shuffle_epi32(even, _MM_SHUFFLE(0, 0, 2, 0));
+    odd = _mm_shuffle_epi32(odd, _MM_SHUFFLE(0, 0, 2, 0));
+    return _mm_unpacklo_epi32(even, odd);
+}
+
+static inline __m128i sse_mullo_epi8(__m128i a, __m128i b) {
+    const __m128i zero = _mm_setzero_si128();
+    const __m128i mask = _mm_set1_epi16(0x00ff);
+    __m128i lo = _mm_mullo_epi16(_mm_unpacklo_epi8(a, zero), _mm_unpacklo_epi8(b, zero));
+    __m128i hi = _mm_mullo_epi16(_mm_unpackhi_epi8(a, zero), _mm_unpackhi_epi8(b, zero));
+    return _mm_packus_epi16(_mm_and_si128(lo, mask), _mm_and_si128(hi, mask));
+}
+
+#define SSE_LOOP(STEP, TYPE, LOAD, STORE, VEC_EXPR, SCALAR_EXPR)                     \
+    do {                                                                             \
+        size_t i = 0;                                                                \
+        for (; i + (STEP) <= result->numel; i += (STEP)) {                           \
+            TYPE va = LOAD((const __m128i *)(pa + i));                               \
+            TYPE vb = LOAD((const __m128i *)(pb + i));                               \
+            STORE((__m128i *)(pr + i), (VEC_EXPR));                                  \
+        }                                                                            \
+        for (; i < result->numel; ++i) {                                             \
+            pr[i] = (SCALAR_EXPR);                                                   \
+        }                                                                            \
+    } while (0)
+
+#define SSE_FLOAT32_LOOP(VEC_EXPR, SCALAR_EXPR)                                      \
+    do {                                                                             \
+        size_t i = 0;                                                                \
+        for (; i + 4 <= result->numel; i += 4) {                                     \
+            __m128 va = _mm_loadu_ps(pa + i);                                        \
+            __m128 vb = _mm_loadu_ps(pb + i);                                        \
+            _mm_storeu_ps(pr + i, (VEC_EXPR));                                       \
+        }                                                                            \
+        for (; i < result->numel; ++i) {                                             \
+            pr[i] = (SCALAR_EXPR);                                                   \
+        }                                                                            \
+    } while (0)
+
+#define SSE_LOADI(ptr) _mm_loadu_si128(ptr)
+#define SSE_STOREI(ptr, val) _mm_storeu_si128(ptr, val)
+#define SSE_I32_LOOP(VEC_EXPR, SCALAR_EXPR)                                          \
+    SSE_LOOP(4, __m128i, SSE_LOADI, SSE_STOREI, VEC_EXPR, SCALAR_EXPR)
+#define SSE_I64_LOOP(VEC_EXPR, SCALAR_EXPR)                                          \
+    SSE_LOOP(2, __m128i, SSE_LOADI, SSE_STOREI, VEC_EXPR, SCALAR_EXPR)
+#define SSE_I8_LOOP(VEC_EXPR, SCALAR_EXPR)                                           \
+    SSE_LOOP(16, __m128i, SSE_LOADI, SSE_STOREI, VEC_EXPR, SCALAR_EXPR)
+#define SSE_BOOL_LOOP(VEC_EXPR, SCALAR_EXPR)                                         \
+    SSE_LOOP(16, __m128i, SSE_LOADI, SSE_STOREI, VEC_EXPR, SCALAR_EXPR)
+#endif
 
 TensorStatus tensor_binary_cpu_op(Tensor **out, Tensor *a, Tensor *b, TensorOpKind op) {
     if (!out) return TENSOR_ERR_NULL_PTR;
@@ -79,9 +137,29 @@ TensorStatus tensor_binary_cpu_op(Tensor **out, Tensor *a, Tensor *b, TensorOpKi
             const float *pa = (const float *)a_data;
             const float *pb = (const float *)b_data;
             float *pr = (float *)out_data;
+#if defined(__SSE2__)
+            switch (op) {
+                case TENSOR_OP_ADD:
+                    SSE_FLOAT32_LOOP(_mm_add_ps(va, vb), pa[i] + pb[i]);
+                    break;
+                case TENSOR_OP_SUB:
+                    SSE_FLOAT32_LOOP(_mm_sub_ps(va, vb), pa[i] - pb[i]);
+                    break;
+                case TENSOR_OP_MUL:
+                    SSE_FLOAT32_LOOP(_mm_mul_ps(va, vb), pa[i] * pb[i]);
+                    break;
+                case TENSOR_OP_DIV:
+                    SSE_FLOAT32_LOOP(_mm_div_ps(va, vb), pa[i] / pb[i]);
+                    break;
+                default:
+                    for (size_t i = 0; i < result->numel; ++i) pr[i] = 0.0f;
+                    break;
+            }
+#else
             for (size_t i = 0; i < result->numel; ++i) {
                 pr[i] = apply_float_op(pa[i], pb[i], op);
             }
+#endif
             break;
         }
         case FLOAT16:
@@ -94,33 +172,103 @@ TensorStatus tensor_binary_cpu_op(Tensor **out, Tensor *a, Tensor *b, TensorOpKi
             const i64 *pa = (const i64 *)a_data;
             const i64 *pb = (const i64 *)b_data;
             i64 *pr = (i64 *)out_data;
+#if defined(__SSE2__)
+            switch (op) {
+                case TENSOR_OP_ADD:
+                    SSE_I64_LOOP(_mm_add_epi64(va, vb), pa[i] + pb[i]);
+                    break;
+                case TENSOR_OP_SUB:
+                    SSE_I64_LOOP(_mm_sub_epi64(va, vb), pa[i] - pb[i]);
+                    break;
+                case TENSOR_OP_MUL:
+                    for (size_t i = 0; i < result->numel; ++i) pr[i] = pa[i] * pb[i];
+                    break;
+                default:
+                    for (size_t i = 0; i < result->numel; ++i) pr[i] = pa[i] / pb[i];
+                    break;
+            }
+#else
             for (size_t i = 0; i < result->numel; ++i) {
                 pr[i] = APPLY_INT_OP(pa[i], pb[i], op);
             }
+#endif
             break;
         }
         case INT32: {
             const i32 *pa = (const i32 *)a_data;
             const i32 *pb = (const i32 *)b_data;
             i32 *pr = (i32 *)out_data;
+#if defined(__SSE2__)
+            switch (op) {
+                case TENSOR_OP_ADD:
+                    SSE_I32_LOOP(_mm_add_epi32(va, vb), pa[i] + pb[i]);
+                    break;
+                case TENSOR_OP_SUB:
+                    SSE_I32_LOOP(_mm_sub_epi32(va, vb), pa[i] - pb[i]);
+                    break;
+                case TENSOR_OP_MUL:
+                    SSE_I32_LOOP(sse_mullo_epi32(va, vb), pa[i] * pb[i]);
+                    break;
+                default:
+                    for (size_t i = 0; i < result->numel; ++i) pr[i] = pa[i] / pb[i];
+                    break;
+            }
+#else
             for (size_t i = 0; i < result->numel; ++i) {
                 pr[i] = APPLY_INT_OP(pa[i], pb[i], op);
             }
+#endif
             break;
         }
         case INT8: {
             const i8 *pa = (const i8 *)a_data;
             const i8 *pb = (const i8 *)b_data;
             i8 *pr = (i8 *)out_data;
+#if defined(__SSE2__)
+            switch (op) {
+                case TENSOR_OP_ADD:
+                    SSE_I8_LOOP(_mm_add_epi8(va, vb), pa[i] + pb[i]);
+                    break;
+                case TENSOR_OP_SUB:
+                    SSE_I8_LOOP(_mm_sub_epi8(va, vb), pa[i] - pb[i]);
+                    break;
+                case TENSOR_OP_MUL:
+                    SSE_I8_LOOP(sse_mullo_epi8(va, vb), pa[i] * pb[i]);
+                    break;
+                default:
+                    for (size_t i = 0; i < result->numel; ++i) pr[i] = pa[i] / pb[i];
+                    break;
+            }
+#else
             for (size_t i = 0; i < result->numel; ++i) {
                 pr[i] = APPLY_INT_OP(pa[i], pb[i], op);
             }
+#endif
             break;
         }
         case BOOL: {
             const bool *pa = (const bool *)a_data;
             const bool *pb = (const bool *)b_data;
             bool *pr = (bool *)out_data;
+#if defined(__SSE2__)
+            switch (op) {
+                case TENSOR_OP_ADD:
+                    SSE_BOOL_LOOP(_mm_or_si128(va, vb), pa[i] || pb[i]);
+                    break;
+                case TENSOR_OP_SUB:
+                    SSE_BOOL_LOOP(_mm_andnot_si128(vb, va), pa[i] && !pb[i]);
+                    break;
+                case TENSOR_OP_MUL:
+                    SSE_BOOL_LOOP(_mm_and_si128(va, vb), pa[i] && pb[i]);
+                    break;
+                case TENSOR_OP_DIV:
+                    SSE_BOOL_LOOP(_mm_and_si128(va, vb), pb[i] ? pa[i] : false);
+                    break;
+                default:
+                    tensor_free(result);
+                    return TENSOR_ERR_UNSUPPORTED;
+            }
+#else
             for (size_t i = 0; i < result->numel; ++i) {
                 switch (op) {
                     case TENSOR_OP_ADD: pr[i] = pa[i] || pb[i]; break;
@@ -130,6 +278,7 @@ TensorStatus tensor_binary_cpu_op(Tensor **out, Tensor *a, Tensor *b, TensorOpKi
                     default: return TENSOR_ERR_UNSUPPORTED;
                 }
             }
+#endif
             break;
         }
         default:
@@ -138,6 +287,16 @@ TensorStatus tensor_binary_cpu_op(Tensor **out, Tensor *a, Tensor *b, TensorOpKi
     }
 
     #undef APPLY_FLOAT
+#if defined(__SSE2__)
+    #undef SSE_BOOL_LOOP
+    #undef SSE_I8_LOOP
+    #undef SSE_I64_LOOP
+    #undef SSE_I32_LOOP
+    #undef SSE_STOREI
+    #undef SSE_LOADI
+    #undef SSE_FLOAT32_LOOP
+    #undef SSE_LOOP
+#endif
 
     *out = result;
     return TENSOR_OK;
