@@ -16,6 +16,7 @@ typedef enum {
     TENSOR_ERR_INVALID_DIM,      // Invalid dimension argument (e.g. ndim <= 0, axis out of range, or array index out of bounds)
     TENSOR_ERR_SHAPE_MISMATCH,   // Shape mismatch (e.g. adding tensors of different shapes, misaligned inner dimensions in matmul, or reshape with unequal total element count)
     TENSOR_ERR_DTYPE_MISMATCH,   // Data type mismatch (e.g. calling an int32 interface on a float32 tensor, or two tensors with different dtypes)
+    TENSOR_ERR_DEVICE_MISMATCH,  // Operands are on different devices.
 
     // --- Memory layout and hardware support errors ---
     TENSOR_ERR_NOT_CONTIGUOUS,   // Non-contiguous memory (an op or view requiring contiguous memory received a transposed/sliced non-contiguous tensor)

@@ -22,8 +22,9 @@ from tensor_binding import (
 TENSOR_ERR_NULL_PTR = 1
 TENSOR_ERR_SHAPE_MISMATCH = 4
 TENSOR_ERR_DTYPE_MISMATCH = 5
-TENSOR_ERR_NOT_CONTIGUOUS = 6
-TENSOR_ERR_UNSUPPORTED = 7
+TENSOR_ERR_DEVICE_MISMATCH = 6
+TENSOR_ERR_NOT_CONTIGUOUS = 7
+TENSOR_ERR_UNSUPPORTED = 8
 
 OPS = [
     ("add", lib.tensor_add, np.add, torch.add),
@@ -330,10 +331,34 @@ def test_ops_unsupported_device(op_name, c_op, np_op, torch_op):
     a = CTensor.ones(shape, FLOAT32)
     b = CTensor.ones(shape, FLOAT32)
     try:
-        a.ptr.contents.device.type = 1
+        a.ptr.contents.device.type = 2
+        b.ptr.contents.device.type = 2
         out = ctypes.pointer(a.ptr.contents)
         status = c_op(ctypes.byref(out), a.ptr, b.ptr)
         assert status == TENSOR_ERR_UNSUPPORTED
+        assert not out
+    finally:
+        b.free()
+        a.free()
+
+
+@pytest.mark.parametrize("op_name, c_op, np_op, torch_op", OPS, ids=[o[0] for o in OPS])
+def test_ops_device_mismatch(op_name, c_op, np_op, torch_op):
+    shape = (2, 3)
+    a = CTensor.ones(shape, FLOAT32)
+    b = CTensor.ones(shape, FLOAT32)
+    try:
+        a.ptr.contents.device.type = 1
+        out = ctypes.pointer(a.ptr.contents)
+        status = c_op(ctypes.byref(out), a.ptr, b.ptr)
+        assert status == TENSOR_ERR_DEVICE_MISMATCH
+        assert not out
+
+        a.ptr.contents.device.type = 0
+        a.ptr.contents.device.index = 1
+        out = ctypes.pointer(a.ptr.contents)
+        status = c_op(ctypes.byref(out), a.ptr, b.ptr)
+        assert status == TENSOR_ERR_DEVICE_MISMATCH
         assert not out
     finally:
         b.free()

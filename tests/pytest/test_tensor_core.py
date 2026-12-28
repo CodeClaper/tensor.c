@@ -22,7 +22,7 @@ from tensor_binding import (
 
 TENSOR_ERR_NULL_PTR = 1
 TENSOR_ERR_INVALID_DIM = 3
-TENSOR_ERR_UNSUPPORTED = 7
+TENSOR_ERR_UNSUPPORTED = 8
 
 
 def make_values(shape, dtype):
