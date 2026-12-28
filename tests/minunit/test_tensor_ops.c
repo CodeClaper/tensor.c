@@ -294,6 +294,11 @@ static void run_big_binary_case(DeviceType device, DType dtype, size_t n, double
     tensor_free(a);
 }
 
+static bool report_big_binary_perf_enabled(void) {
+    const char *report = getenv("REPORT");
+    return report != NULL && strcmp(report, "1") == 0;
+}
+
 static void report_big_binary_perf(DeviceType device, DType dtype, size_t n, double elapsed) {
     double bytes = (double)n * (double)dtype_size(dtype) * 3.0 * 4.0;
     double gbps = elapsed > 0.0 ? bytes / elapsed / 1e9 : 0.0;
@@ -653,24 +658,26 @@ MU_TEST(test_tensor_ops_input_not_modified) {
 MU_TEST(test_tensor_binary_cpu_big_data) {
     const size_t n = (1u << 20) + 3;
     DType dtypes[] = {FLOAT32, FLOAT16, BFLOAT16, INT64, INT32, INT8, BOOL};
+    bool report_perf = report_big_binary_perf_enabled();
     for (size_t d = 0; d < sizeof(dtypes) / sizeof(dtypes[0]); ++d) {
         double elapsed = 0.0;
         run_big_binary_case(CPU, dtypes[d], n, &elapsed);
         mu_check(elapsed > 0.0);
         mu_check(elapsed < 10.0);
-        report_big_binary_perf(CPU, dtypes[d], n, elapsed);
+        if (report_perf) report_big_binary_perf(CPU, dtypes[d], n, elapsed);
     }
 }
 
 MU_TEST(test_tensor_binary_cuda_big_data) {
     const size_t n = (1u << 20) + 3;
     DType dtypes[] = {FLOAT32, FLOAT16, BFLOAT16, INT64, INT32, INT8, BOOL};
+    bool report_perf = report_big_binary_perf_enabled();
     for (size_t d = 0; d < sizeof(dtypes) / sizeof(dtypes[0]); ++d) {
         double elapsed = 0.0;
         run_big_binary_case(CUDA, dtypes[d], n, &elapsed);
         mu_check(elapsed > 0.0);
         mu_check(elapsed < 10.0);
-        report_big_binary_perf(CUDA, dtypes[d], n, elapsed);
+        if (report_perf) report_big_binary_perf(CUDA, dtypes[d], n, elapsed);
     }
 }
 

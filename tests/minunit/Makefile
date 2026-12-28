@@ -13,6 +13,7 @@ NVCC     ?= nvcc
 CUDA_HOME ?= $(shell d=$$(command -v $(NVCC) 2>/dev/null); if [ -n "$$d" ]; then dirname $$(dirname $$(readlink -f $$d)); fi)
 CPPFLAGS += -I$(CUDA_HOME)/include
 LDLIBS   ?= -lm -L$(CUDA_HOME)/lib64 -lcudart
+REPORT   ?= 0
 
 SRC_DIR := ../../src
 LIB     := $(SRC_DIR)/libtensor.a
@@ -34,7 +35,7 @@ test check: all
 	@status=0; \
 	for t in $(BINS); do \
 		echo "==> $$t"; \
-		./$$t || status=1; \
+		REPORT=$(REPORT) ./$$t || status=1; \
 	done; \
 	exit $$status
 
