@@ -70,8 +70,8 @@ int main(void) {
     Tensor *a = NULL;
     Tensor *b = NULL;
     Tensor *t = NULL;
-    if (tensor_create_zeros(&a, FLOAT32, 2, shape) != TENSOR_OK ||
-        tensor_create_randn(&b, FLOAT32, 2, shape) != TENSOR_OK ||
+    if (tensor_create_zeros(&a, FLOAT32, 2, shape, CPU) != TENSOR_OK ||
+        tensor_create_randn(&b, FLOAT32, 2, shape, CPU) != TENSOR_OK ||
         tensor_transpose(&t, b, 0, 1) != TENSOR_OK) {
         tensor_free(t);
         tensor_free(b);
@@ -102,7 +102,7 @@ success they store an owned tensor in `*out`, which the caller must release with
 
 ```c
 Tensor *t = NULL;
-TensorStatus status = tensor_create_zeros(&t, FLOAT32, 2, shape);
+TensorStatus status = tensor_create_zeros(&t, FLOAT32, 2, shape, CPU);
 if (status != TENSOR_OK) {
     /* handle error */
 }

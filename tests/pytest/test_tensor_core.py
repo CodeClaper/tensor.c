@@ -7,6 +7,7 @@ import torch
 from tensor_binding import (
     BFLOAT16,
     BOOL,
+    CPU,
     DTYPE_TO_NP,
     FLOAT16,
     FLOAT32,
@@ -77,24 +78,24 @@ def new_out():
 def test_create_invalid_args():
     shape = make_shape_array((2, 3))
 
-    status = lib.tensor_create(None, FLOAT32, 1, shape)
+    status = lib.tensor_create(None, FLOAT32, 1, shape, CPU)
     assert status == TENSOR_ERR_NULL_PTR
 
-    status = lib.tensor_create(ctypes.byref(new_out()), FLOAT32, -1, shape)
+    status = lib.tensor_create(ctypes.byref(new_out()), FLOAT32, -1, shape, CPU)
     assert status == TENSOR_ERR_INVALID_DIM
 
-    status = lib.tensor_create(ctypes.byref(new_out()), FLOAT32, 9, shape)
+    status = lib.tensor_create(ctypes.byref(new_out()), FLOAT32, 9, shape, CPU)
     assert status == TENSOR_ERR_INVALID_DIM
 
-    status = lib.tensor_create(ctypes.byref(new_out()), FLOAT32, 1, None)
+    status = lib.tensor_create(ctypes.byref(new_out()), FLOAT32, 1, None, CPU)
     assert status == TENSOR_ERR_NULL_PTR
 
     status = lib.tensor_create(
-        ctypes.byref(new_out()), FLOAT32, 1, make_shape_array((-1,))
+        ctypes.byref(new_out()), FLOAT32, 1, make_shape_array((-1,)), CPU
     )
     assert status == TENSOR_ERR_INVALID_DIM
 
-    status = lib.tensor_create(ctypes.byref(new_out()), 999, 1, shape)
+    status = lib.tensor_create(ctypes.byref(new_out()), 999, 1, shape, CPU)
     assert status == TENSOR_ERR_UNSUPPORTED
 
 
@@ -167,21 +168,21 @@ def test_create_zeros_ones_randn_invalid():
         lib.tensor_create_ones,
         lib.tensor_create_randn,
     ):
-        assert fn(None, FLOAT32, 1, shape) == TENSOR_ERR_NULL_PTR
-        assert fn(ctypes.byref(new_out()), FLOAT32, -1, shape) == TENSOR_ERR_INVALID_DIM
-        assert fn(ctypes.byref(new_out()), FLOAT32, 9, shape) == TENSOR_ERR_INVALID_DIM
-        assert fn(ctypes.byref(new_out()), FLOAT32, 1, None) == TENSOR_ERR_NULL_PTR
+        assert fn(None, FLOAT32, 1, shape, CPU) == TENSOR_ERR_NULL_PTR
+        assert fn(ctypes.byref(new_out()), FLOAT32, -1, shape, CPU) == TENSOR_ERR_INVALID_DIM
+        assert fn(ctypes.byref(new_out()), FLOAT32, 9, shape, CPU) == TENSOR_ERR_INVALID_DIM
+        assert fn(ctypes.byref(new_out()), FLOAT32, 1, None, CPU) == TENSOR_ERR_NULL_PTR
         assert (
-            fn(ctypes.byref(new_out()), FLOAT32, 1, make_shape_array((-1,)))
+            fn(ctypes.byref(new_out()), FLOAT32, 1, make_shape_array((-1,)), CPU)
             == TENSOR_ERR_INVALID_DIM
         )
 
     for dtype in (INT64, INT32, INT8, BOOL):
-        status = lib.tensor_create_randn(ctypes.byref(new_out()), dtype, 1, shape)
+        status = lib.tensor_create_randn(ctypes.byref(new_out()), dtype, 1, shape, CPU)
         assert status == TENSOR_ERR_UNSUPPORTED
 
     for fn in (lib.tensor_create_zeros, lib.tensor_create_ones):
-        status = fn(ctypes.byref(new_out()), 999, 1, shape)
+        status = fn(ctypes.byref(new_out()), 999, 1, shape, CPU)
         assert status == TENSOR_ERR_UNSUPPORTED
 
 

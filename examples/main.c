@@ -9,8 +9,8 @@ int main(void) {
     Tensor *a = NULL;
     Tensor *b = NULL;
     Tensor *t = NULL;
-    if (tensor_create_zeros(&a, FLOAT32, 2, shape) != TENSOR_OK ||
-        tensor_create_randn(&b, FLOAT32, 2, shape) != TENSOR_OK) {
+    if (tensor_create_zeros(&a, FLOAT32, 2, shape, CPU) != TENSOR_OK ||
+        tensor_create_randn(&b, FLOAT32, 2, shape, CPU) != TENSOR_OK) {
         fprintf(stderr, "failed to allocate tensors\n");
         tensor_free(a);
         tensor_free(b);

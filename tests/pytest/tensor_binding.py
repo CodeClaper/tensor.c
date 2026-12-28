@@ -8,6 +8,10 @@ LIB_PATH = ROOT / "src" / "libtensor.so"
 
 TENSOR_MAX_DIM = 8
 
+CPU = 0
+CUDA = 1
+METAL = 2
+
 FLOAT32 = 0
 FLOAT16 = 1
 BFLOAT16 = 2
@@ -69,6 +73,7 @@ lib.tensor_create.argtypes = [
     ctypes.c_int,
     ctypes.c_int64,
     ctypes.POINTER(ctypes.c_int64),
+    ctypes.c_int,
 ]
 lib.tensor_create.restype = ctypes.c_int
 
@@ -82,6 +87,7 @@ for _fn in (
         ctypes.c_int,
         ctypes.c_int64,
         ctypes.POINTER(ctypes.c_int64),
+        ctypes.c_int,
     ]
     _fn.restype = ctypes.c_int
 
@@ -171,7 +177,7 @@ class CTensor:
         shape = tuple(int(d) for d in arr.shape)
         ptr = ctypes.POINTER(Tensor)()
         status = lib.tensor_create(
-            ctypes.byref(ptr), dtype, len(shape), make_shape_array(shape)
+            ctypes.byref(ptr), dtype, len(shape), make_shape_array(shape), CPU
         )
         check_status(status, "tensor_create")
         tensor = cls(ptr)
@@ -180,26 +186,26 @@ class CTensor:
         return tensor
 
     @classmethod
-    def _create(cls, fn, name, shape, dtype):
+    def _create(cls, fn, name, shape, dtype, device=CPU):
         shape = tuple(int(d) for d in shape)
         ptr = ctypes.POINTER(Tensor)()
         status = fn(
-            ctypes.byref(ptr), dtype, len(shape), make_shape_array(shape)
+            ctypes.byref(ptr), dtype, len(shape), make_shape_array(shape), device
         )
         check_status(status, name)
         return cls(ptr)
 
     @classmethod
-    def zeros(cls, shape, dtype=FLOAT32):
-        return cls._create(lib.tensor_create_zeros, "tensor_create_zeros", shape, dtype)
+    def zeros(cls, shape, dtype=FLOAT32, device=CPU):
+        return cls._create(lib.tensor_create_zeros, "tensor_create_zeros", shape, dtype, device)
 
     @classmethod
-    def ones(cls, shape, dtype=FLOAT32):
-        return cls._create(lib.tensor_create_ones, "tensor_create_ones", shape, dtype)
+    def ones(cls, shape, dtype=FLOAT32, device=CPU):
+        return cls._create(lib.tensor_create_ones, "tensor_create_ones", shape, dtype, device)
 
     @classmethod
-    def randn(cls, shape, dtype=FLOAT32):
-        return cls._create(lib.tensor_create_randn, "tensor_create_randn", shape, dtype)
+    def randn(cls, shape, dtype=FLOAT32, device=CPU):
+        return cls._create(lib.tensor_create_randn, "tensor_create_randn", shape, dtype, device)
 
     @property
     def ndim(self):

@@ -4,25 +4,25 @@
 
 static Tensor *make_tensor(DType dtype, i64 ndim, i64 *shape) {
     Tensor *t = NULL;
-    if (tensor_create(&t, dtype, ndim, shape) != TENSOR_OK) return NULL;
+    if (tensor_create(&t, dtype, ndim, shape, CPU) != TENSOR_OK) return NULL;
     return t;
 }
 
 static Tensor *make_randn(DType dtype, i64 ndim, i64 *shape) {
     Tensor *t = NULL;
-    if (tensor_create_randn(&t, dtype, ndim, shape) != TENSOR_OK) return NULL;
+    if (tensor_create_randn(&t, dtype, ndim, shape, CPU) != TENSOR_OK) return NULL;
     return t;
 }
 
 static Tensor *make_zeros(DType dtype, i64 ndim, i64 *shape) {
     Tensor *t = NULL;
-    if (tensor_create_zeros(&t, dtype, ndim, shape) != TENSOR_OK) return NULL;
+    if (tensor_create_zeros(&t, dtype, ndim, shape, CPU) != TENSOR_OK) return NULL;
     return t;
 }
 
 static Tensor *make_ones(DType dtype, i64 ndim, i64 *shape) {
     Tensor *t = NULL;
-    if (tensor_create_ones(&t, dtype, ndim, shape) != TENSOR_OK) return NULL;
+    if (tensor_create_ones(&t, dtype, ndim, shape, CPU) != TENSOR_OK) return NULL;
     return t;
 }
 
@@ -139,10 +139,10 @@ MU_TEST(test_tensor_create_invalid) {
     i64 shape[] = {2, 3};
 
     Tensor *bad = NULL;
-    mu_assert_int_eq(TENSOR_ERR_INVALID_DIM, tensor_create(&bad, FLOAT32, -1, shape));
-    mu_assert_int_eq(TENSOR_ERR_INVALID_DIM, tensor_create(&bad, FLOAT32, TENSOR_MAX_DIM + 1, shape));
-    mu_assert_int_eq(TENSOR_ERR_NULL_PTR, tensor_create(&bad, FLOAT32, 1, NULL));
-    mu_assert_int_eq(TENSOR_ERR_INVALID_DIM, tensor_create(&bad, FLOAT32, 1, (i64[]){-1}));
+    mu_assert_int_eq(TENSOR_ERR_INVALID_DIM, tensor_create(&bad, FLOAT32, -1, shape, CPU));
+    mu_assert_int_eq(TENSOR_ERR_INVALID_DIM, tensor_create(&bad, FLOAT32, TENSOR_MAX_DIM + 1, shape, CPU));
+    mu_assert_int_eq(TENSOR_ERR_NULL_PTR, tensor_create(&bad, FLOAT32, 1, NULL, CPU));
+    mu_assert_int_eq(TENSOR_ERR_INVALID_DIM, tensor_create(&bad, FLOAT32, 1, (i64[]){-1}, CPU));
     mu_check(bad == NULL);
 }
 
@@ -227,12 +227,12 @@ MU_TEST(test_tensor_create_randn_invalid) {
     i64 shape[] = {2, 3};
 
     Tensor *bad = NULL;
-    mu_assert_int_eq(TENSOR_ERR_UNSUPPORTED, tensor_create_randn(&bad, INT32, 2, shape));
-    mu_assert_int_eq(TENSOR_ERR_UNSUPPORTED, tensor_create_randn(&bad, INT64, 2, shape));
-    mu_assert_int_eq(TENSOR_ERR_INVALID_DIM, tensor_create_randn(&bad, FLOAT32, -1, shape));
-    mu_assert_int_eq(TENSOR_ERR_INVALID_DIM, tensor_create_randn(&bad, FLOAT32, TENSOR_MAX_DIM + 1, shape));
-    mu_assert_int_eq(TENSOR_ERR_NULL_PTR, tensor_create_randn(&bad, FLOAT32, 1, NULL));
-    mu_assert_int_eq(TENSOR_ERR_INVALID_DIM, tensor_create_randn(&bad, FLOAT32, 1, (i64[]){-1}));
+    mu_assert_int_eq(TENSOR_ERR_UNSUPPORTED, tensor_create_randn(&bad, INT32, 2, shape, CPU));
+    mu_assert_int_eq(TENSOR_ERR_UNSUPPORTED, tensor_create_randn(&bad, INT64, 2, shape, CPU));
+    mu_assert_int_eq(TENSOR_ERR_INVALID_DIM, tensor_create_randn(&bad, FLOAT32, -1, shape, CPU));
+    mu_assert_int_eq(TENSOR_ERR_INVALID_DIM, tensor_create_randn(&bad, FLOAT32, TENSOR_MAX_DIM + 1, shape, CPU));
+    mu_assert_int_eq(TENSOR_ERR_NULL_PTR, tensor_create_randn(&bad, FLOAT32, 1, NULL, CPU));
+    mu_assert_int_eq(TENSOR_ERR_INVALID_DIM, tensor_create_randn(&bad, FLOAT32, 1, (i64[]){-1}, CPU));
     mu_check(bad == NULL);
 }
 
@@ -299,11 +299,11 @@ MU_TEST(test_tensor_create_zeros_invalid) {
     i64 shape[] = {2, 3};
 
     Tensor *bad = NULL;
-    mu_assert_int_eq(TENSOR_ERR_INVALID_DIM, tensor_create_zeros(&bad, FLOAT32, -1, shape));
-    mu_assert_int_eq(TENSOR_ERR_INVALID_DIM, tensor_create_zeros(&bad, FLOAT32, TENSOR_MAX_DIM + 1, shape));
-    mu_assert_int_eq(TENSOR_ERR_NULL_PTR, tensor_create_zeros(&bad, FLOAT32, 1, NULL));
-    mu_assert_int_eq(TENSOR_ERR_INVALID_DIM, tensor_create_zeros(&bad, FLOAT32, 1, (i64[]){-1}));
-    mu_assert_int_eq(TENSOR_ERR_UNSUPPORTED, tensor_create_zeros(&bad, (DType)999, 1, shape));
+    mu_assert_int_eq(TENSOR_ERR_INVALID_DIM, tensor_create_zeros(&bad, FLOAT32, -1, shape, CPU));
+    mu_assert_int_eq(TENSOR_ERR_INVALID_DIM, tensor_create_zeros(&bad, FLOAT32, TENSOR_MAX_DIM + 1, shape, CPU));
+    mu_assert_int_eq(TENSOR_ERR_NULL_PTR, tensor_create_zeros(&bad, FLOAT32, 1, NULL, CPU));
+    mu_assert_int_eq(TENSOR_ERR_INVALID_DIM, tensor_create_zeros(&bad, FLOAT32, 1, (i64[]){-1}, CPU));
+    mu_assert_int_eq(TENSOR_ERR_UNSUPPORTED, tensor_create_zeros(&bad, (DType)999, 1, shape, CPU));
     mu_check(bad == NULL);
 }
 
@@ -401,11 +401,11 @@ MU_TEST(test_tensor_create_ones_invalid) {
     i64 shape[] = {2, 3};
 
     Tensor *bad = NULL;
-    mu_assert_int_eq(TENSOR_ERR_INVALID_DIM, tensor_create_ones(&bad, FLOAT32, -1, shape));
-    mu_assert_int_eq(TENSOR_ERR_INVALID_DIM, tensor_create_ones(&bad, FLOAT32, TENSOR_MAX_DIM + 1, shape));
-    mu_assert_int_eq(TENSOR_ERR_NULL_PTR, tensor_create_ones(&bad, FLOAT32, 1, NULL));
-    mu_assert_int_eq(TENSOR_ERR_INVALID_DIM, tensor_create_ones(&bad, FLOAT32, 1, (i64[]){-1}));
-    mu_assert_int_eq(TENSOR_ERR_UNSUPPORTED, tensor_create_ones(&bad, (DType)999, 1, shape));
+    mu_assert_int_eq(TENSOR_ERR_INVALID_DIM, tensor_create_ones(&bad, FLOAT32, -1, shape, CPU));
+    mu_assert_int_eq(TENSOR_ERR_INVALID_DIM, tensor_create_ones(&bad, FLOAT32, TENSOR_MAX_DIM + 1, shape, CPU));
+    mu_assert_int_eq(TENSOR_ERR_NULL_PTR, tensor_create_ones(&bad, FLOAT32, 1, NULL, CPU));
+    mu_assert_int_eq(TENSOR_ERR_INVALID_DIM, tensor_create_ones(&bad, FLOAT32, 1, (i64[]){-1}, CPU));
+    mu_assert_int_eq(TENSOR_ERR_UNSUPPORTED, tensor_create_ones(&bad, (DType)999, 1, shape, CPU));
     mu_check(bad == NULL);
 }
 
@@ -414,7 +414,7 @@ MU_TEST(test_tensor_create_from_data_float32) {
     float source[] = {1.5f, -2.25f, 3.0f};
     Tensor *t = NULL;
 
-    mu_assert_int_eq(TENSOR_OK, tensor_create_from_data(&t, FLOAT32, 1, shape, source));
+    mu_assert_int_eq(TENSOR_OK, tensor_create_from_data(&t, FLOAT32, 1, shape, source, CPU));
     mu_check(t != NULL);
     mu_assert_int_eq(1, (int)t->ndim);
     mu_assert_int_eq(3, (int)t->numel);
@@ -442,7 +442,7 @@ MU_TEST(test_tensor_create_from_data_2d) {
     i32 source[] = {10, 20, 30, 40, 50, 60};
     Tensor *t = NULL;
 
-    mu_assert_int_eq(TENSOR_OK, tensor_create_from_data(&t, INT32, 2, shape, source));
+    mu_assert_int_eq(TENSOR_OK, tensor_create_from_data(&t, INT32, 2, shape, source, CPU));
     mu_check(t != NULL);
     mu_assert_int_eq(2, (int)t->ndim);
     mu_assert_int_eq(6, (int)t->numel);
@@ -477,7 +477,7 @@ MU_TEST(test_tensor_create_from_data_dtypes) {
     for (i64 d = 0; d < num_dtypes; ++d) {
         Tensor *t = NULL;
         mu_assert_int_eq(TENSOR_OK,
-                         tensor_create_from_data(&t, dtypes[d], 1, shape, sources[d]));
+                         tensor_create_from_data(&t, dtypes[d], 1, shape, sources[d], CPU));
         mu_check(t != NULL);
         mu_assert_int_eq(4, (int)t->numel);
         mu_assert_int_eq((int)dtypes[d], (int)t->dtype);
@@ -490,7 +490,7 @@ MU_TEST(test_tensor_create_from_data_scalar_and_empty) {
     float scalar_source = 42.0f;
     Tensor *scalar = NULL;
     mu_assert_int_eq(TENSOR_OK,
-                     tensor_create_from_data(&scalar, FLOAT32, 0, NULL, &scalar_source));
+                     tensor_create_from_data(&scalar, FLOAT32, 0, NULL, &scalar_source, CPU));
     mu_check(scalar != NULL);
     mu_assert_int_eq(0, (int)scalar->ndim);
     mu_assert_int_eq(1, (int)scalar->numel);
@@ -501,7 +501,7 @@ MU_TEST(test_tensor_create_from_data_scalar_and_empty) {
     float dummy = 0.0f;
     Tensor *empty = NULL;
     mu_assert_int_eq(TENSOR_OK,
-                     tensor_create_from_data(&empty, FLOAT32, 2, empty_shape, &dummy));
+                     tensor_create_from_data(&empty, FLOAT32, 2, empty_shape, &dummy, CPU));
     mu_check(empty != NULL);
     mu_assert_int_eq(2, (int)empty->ndim);
     mu_assert_int_eq(0, (int)empty->numel);
@@ -515,20 +515,20 @@ MU_TEST(test_tensor_create_from_data_invalid) {
     Tensor *bad = NULL;
 
     mu_assert_int_eq(TENSOR_ERR_NULL_PTR,
-                     tensor_create_from_data(NULL, FLOAT32, 1, shape, source));
+                     tensor_create_from_data(NULL, FLOAT32, 1, shape, source, CPU));
     mu_assert_int_eq(TENSOR_ERR_NULL_PTR,
-                     tensor_create_from_data(&bad, FLOAT32, 1, shape, NULL));
+                     tensor_create_from_data(&bad, FLOAT32, 1, shape, NULL, CPU));
     mu_check(bad == NULL);
     mu_assert_int_eq(TENSOR_ERR_INVALID_DIM,
-                     tensor_create_from_data(&bad, FLOAT32, -1, shape, source));
+                     tensor_create_from_data(&bad, FLOAT32, -1, shape, source, CPU));
     mu_assert_int_eq(TENSOR_ERR_INVALID_DIM,
-                     tensor_create_from_data(&bad, FLOAT32, TENSOR_MAX_DIM + 1, shape, source));
+                     tensor_create_from_data(&bad, FLOAT32, TENSOR_MAX_DIM + 1, shape, source, CPU));
     mu_assert_int_eq(TENSOR_ERR_NULL_PTR,
-                     tensor_create_from_data(&bad, FLOAT32, 1, NULL, source));
+                     tensor_create_from_data(&bad, FLOAT32, 1, NULL, source, CPU));
     mu_assert_int_eq(TENSOR_ERR_INVALID_DIM,
-                     tensor_create_from_data(&bad, FLOAT32, 1, (i64[]){-1}, source));
+                     tensor_create_from_data(&bad, FLOAT32, 1, (i64[]){-1}, source, CPU));
     mu_assert_int_eq(TENSOR_ERR_UNSUPPORTED,
-                     tensor_create_from_data(&bad, (DType)999, 1, shape, source));
+                     tensor_create_from_data(&bad, (DType)999, 1, shape, source, CPU));
     mu_check(bad == NULL);
 }
 

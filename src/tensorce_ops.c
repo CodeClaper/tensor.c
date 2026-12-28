@@ -62,7 +62,7 @@ static TensorStatus tensor_binary_op(Tensor **out, Tensor *a, Tensor *b, TensorO
     if (a->numel > 0 && (!a->storage->data_ptr || !b->storage->data_ptr)) return TENSOR_ERR_NULL_PTR;
 
     Tensor *result = NULL;
-    status = tensor_create(&result, a->dtype, a->ndim, a->shape);
+    status = tensor_create(&result, a->dtype, a->ndim, a->shape, a->device.type);
     if (status != TENSOR_OK) return status;
 
     if (result->numel == 0) {
@@ -188,7 +188,7 @@ static TensorStatus tensor_unary_op(Tensor **out, Tensor *a, TensorUnaryOpKind o
     if (a->numel > 0 && !a->storage->data_ptr) return TENSOR_ERR_NULL_PTR;
 
     Tensor *result = NULL;
-    status = tensor_create(&result, a->dtype, a->ndim, a->shape);
+    status = tensor_create(&result, a->dtype, a->ndim, a->shape, a->device.type);
     if (status != TENSOR_OK) return status;
 
     if (result->numel == 0) {

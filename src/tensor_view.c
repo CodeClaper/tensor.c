@@ -42,7 +42,7 @@ TensorStatus tensor_contiguous(Tensor **out, Tensor *tensor) {
     }
 
     Tensor *view = NULL;
-    status = tensor_create(&view, tensor->dtype, tensor->ndim, tensor->shape);
+    status = tensor_create(&view, tensor->dtype, tensor->ndim, tensor->shape, tensor->device.type);
     if (status != TENSOR_OK) return status;
 
     size_t ele_size = dtype_size(tensor->dtype);

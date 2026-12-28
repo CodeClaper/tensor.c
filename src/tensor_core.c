@@ -25,7 +25,7 @@ static void aligned_free(void *ptr) {
 #endif
 }
 
-TensorStatus tensor_create(Tensor **out, DType dtype, i64 ndim, i64 *shape) {
+TensorStatus tensor_create(Tensor **out, DType dtype, i64 ndim, i64 *shape, DeviceType device) {
     if (!out) return TENSOR_ERR_NULL_PTR;
     *out = NULL;
 
@@ -70,7 +70,7 @@ TensorStatus tensor_create(Tensor **out, DType dtype, i64 ndim, i64 *shape) {
 
     storage->data_ptr = data;
     storage->bytes = bytes;
-    storage->device.type = CPU;
+    storage->device.type = device;
     storage->device.index = 0;
     storage->ref_count = 1;
 
@@ -101,7 +101,7 @@ TensorStatus tensor_create(Tensor **out, DType dtype, i64 ndim, i64 *shape) {
 }
 
 
-TensorStatus tensor_create_randn(Tensor **out, DType dtype, i64 ndim, i64 *shape) {
+TensorStatus tensor_create_randn(Tensor **out, DType dtype, i64 ndim, i64 *shape, DeviceType device) {
     if (!out) return TENSOR_ERR_NULL_PTR;
     *out = NULL;
     if (dtype != FLOAT32 && dtype != FLOAT16 && dtype != BFLOAT16) {
@@ -109,7 +109,7 @@ TensorStatus tensor_create_randn(Tensor **out, DType dtype, i64 ndim, i64 *shape
     }
 
     Tensor *tensor = NULL;
-    TensorStatus status = tensor_create(&tensor, dtype, ndim, shape);
+    TensorStatus status = tensor_create(&tensor, dtype, ndim, shape, device);
     if (status != TENSOR_OK) return status;
 
     for (size_t i = 0; i < tensor->numel; ++i) {
@@ -135,12 +135,12 @@ TensorStatus tensor_create_randn(Tensor **out, DType dtype, i64 ndim, i64 *shape
 }
 
 
-TensorStatus tensor_create_zeros(Tensor **out, DType dtype, i64 ndim, i64 *shape) {
+TensorStatus tensor_create_zeros(Tensor **out, DType dtype, i64 ndim, i64 *shape, DeviceType device) {
     if (!out) return TENSOR_ERR_NULL_PTR;
     *out = NULL;
 
     Tensor *tensor = NULL;
-    TensorStatus status = tensor_create(&tensor, dtype, ndim, shape);
+    TensorStatus status = tensor_create(&tensor, dtype, ndim, shape, device);
     if (status != TENSOR_OK) return status;
     if (tensor->storage->data_ptr && tensor->storage->bytes > 0)
         memset(tensor->storage->data_ptr, 0, tensor->storage->bytes);
@@ -149,12 +149,12 @@ TensorStatus tensor_create_zeros(Tensor **out, DType dtype, i64 ndim, i64 *shape
     return TENSOR_OK;
 }
 
-TensorStatus tensor_create_ones(Tensor **out, DType dtype, i64 ndim, i64 *shape) {
+TensorStatus tensor_create_ones(Tensor **out, DType dtype, i64 ndim, i64 *shape, DeviceType device) {
     if (!out) return TENSOR_ERR_NULL_PTR;
     *out = NULL;
 
     Tensor *tensor = NULL;
-    TensorStatus status = tensor_create(&tensor, dtype, ndim, shape);
+    TensorStatus status = tensor_create(&tensor, dtype, ndim, shape, device);
     if (status != TENSOR_OK) return status;
 
     void *data = tensor->storage->data_ptr;
@@ -196,9 +196,9 @@ TensorStatus tensor_create_ones(Tensor **out, DType dtype, i64 ndim, i64 *shape)
     return TENSOR_OK;
 }
 
-TensorStatus tensor_create_from_data(Tensor **out, DType dtype, i64 ndim, i64 *shape, const void *data_ptr) {
+TensorStatus tensor_create_from_data(Tensor **out, DType dtype, i64 ndim, i64 *shape, const void *data_ptr, DeviceType device) {
     if (data_ptr == NULL) return TENSOR_ERR_NULL_PTR;
-    TensorStatus status = tensor_create(out, dtype, ndim, shape);
+    TensorStatus status = tensor_create(out, dtype, ndim, shape, device);
     if (status != TENSOR_OK) return status;
     memcpy((*out)->storage->data_ptr, data_ptr, (*out)->storage->bytes);
     return TENSOR_OK;

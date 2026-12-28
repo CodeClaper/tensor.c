@@ -5,13 +5,13 @@
 
 static Tensor *make_tensor(DType dtype, i64 ndim, i64 *shape) {
     Tensor *t = NULL;
-    if (tensor_create(&t, dtype, ndim, shape) != TENSOR_OK) return NULL;
+    if (tensor_create(&t, dtype, ndim, shape, CPU) != TENSOR_OK) return NULL;
     return t;
 }
 
 static Tensor *make_ones(DType dtype, i64 ndim, i64 *shape) {
     Tensor *t = NULL;
-    if (tensor_create_ones(&t, dtype, ndim, shape) != TENSOR_OK) return NULL;
+    if (tensor_create_ones(&t, dtype, ndim, shape, CPU) != TENSOR_OK) return NULL;
     return t;
 }
 
