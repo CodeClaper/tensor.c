@@ -11,6 +11,8 @@ static inline float apply_float_op(float a, float b, TensorOpKind op) {
         case TENSOR_OP_SUB: return a - b;
         case TENSOR_OP_MUL: return a * b;
         case TENSOR_OP_DIV: return a / b;
+        case TENSOR_OP_MAXIMUM: return a > b ? a : b;
+        case TENSOR_OP_MINIMUM: return a < b ? a : b;
         default: return 0.0f;
     }
 }
@@ -18,7 +20,10 @@ static inline float apply_float_op(float a, float b, TensorOpKind op) {
 #define APPLY_INT_OP(a, b, op)                                      \
     ((op) == TENSOR_OP_ADD ? (a) + (b) :                            \
      (op) == TENSOR_OP_SUB ? (a) - (b) :                            \
-     (op) == TENSOR_OP_MUL ? (a) * (b) : (a) / (b))
+     (op) == TENSOR_OP_MUL ? (a) * (b) :                            \
+     (op) == TENSOR_OP_DIV ? (a) / (b) :                            \
+     (op) == TENSOR_OP_MAXIMUM ? ((a) > (b) ? (a) : (b)) :          \
+     ((a) < (b) ? (a) : (b)))
 
 #if defined(__SSE2__)
 static inline __m128i sse_mullo_epi32(__m128i a, __m128i b) {
@@ -149,6 +154,12 @@ TensorStatus tensor_binary_cpu_op(Tensor **out, Tensor *a, Tensor *b, TensorOpKi
                 case TENSOR_OP_DIV:
                     SSE_FLOAT32_LOOP(_mm_div_ps(va, vb), pa[i] / pb[i]);
                     break;
+                case TENSOR_OP_MAXIMUM:
+                    SSE_FLOAT32_LOOP(_mm_max_ps(va, vb), pa[i] > pb[i] ? pa[i] : pb[i]);
+                    break;
+                case TENSOR_OP_MINIMUM:
+                    SSE_FLOAT32_LOOP(_mm_min_ps(va, vb), pa[i] < pb[i] ? pa[i] : pb[i]);
+                    break;
                 default:
                     for (size_t i = 0; i < result->numel; ++i) pr[i] = 0.0f;
                     break;
@@ -181,6 +192,12 @@ TensorStatus tensor_binary_cpu_op(Tensor **out, Tensor *a, Tensor *b, TensorOpKi
                 case TENSOR_OP_MUL:
                     for (size_t i = 0; i < result->numel; ++i) pr[i] = pa[i] * pb[i];
                     break;
+                case TENSOR_OP_MAXIMUM:
+                    for (size_t i = 0; i < result->numel; ++i) pr[i] = pa[i] > pb[i] ? pa[i] : pb[i];
+                    break;
+                case TENSOR_OP_MINIMUM:
+                    for (size_t i = 0; i < result->numel; ++i) pr[i] = pa[i] < pb[i] ? pa[i] : pb[i];
+                    break;
                 default:
                     for (size_t i = 0; i < result->numel; ++i) pr[i] = pa[i] / pb[i];
                     break;
@@ -207,6 +224,12 @@ TensorStatus tensor_binary_cpu_op(Tensor **out, Tensor *a, Tensor *b, TensorOpKi
                 case TENSOR_OP_MUL:
                     SSE_I32_LOOP(sse_mullo_epi32(va, vb), pa[i] * pb[i]);
                     break;
+                case TENSOR_OP_MAXIMUM:
+                    for (size_t i = 0; i < result->numel; ++i) pr[i] = pa[i] > pb[i] ? pa[i] : pb[i];
+                    break;
+                case TENSOR_OP_MINIMUM:
+                    for (size_t i = 0; i < result->numel; ++i) pr[i] = pa[i] < pb[i] ? pa[i] : pb[i];
+                    break;
                 default:
                     for (size_t i = 0; i < result->numel; ++i) pr[i] = pa[i] / pb[i];
                     break;
@@ -232,6 +255,12 @@ TensorStatus tensor_binary_cpu_op(Tensor **out, Tensor *a, Tensor *b, TensorOpKi
                     break;
                 case TENSOR_OP_MUL:
                     SSE_I8_LOOP(sse_mullo_epi8(va, vb), pa[i] * pb[i]);
+                    break;
+                case TENSOR_OP_MAXIMUM:
+                    for (size_t i = 0; i < result->numel; ++i) pr[i] = pa[i] > pb[i] ? pa[i] : pb[i];
+                    break;
+                case TENSOR_OP_MINIMUM:
+                    for (size_t i = 0; i < result->numel; ++i) pr[i] = pa[i] < pb[i] ? pa[i] : pb[i];
                     break;
                 default:
                     for (size_t i = 0; i < result->numel; ++i) pr[i] = pa[i] / pb[i];
@@ -262,6 +291,12 @@ TensorStatus tensor_binary_cpu_op(Tensor **out, Tensor *a, Tensor *b, TensorOpKi
                 case TENSOR_OP_DIV:
                     SSE_BOOL_LOOP(_mm_and_si128(va, vb), pb[i] ? pa[i] : false);
                     break;
+                case TENSOR_OP_MAXIMUM:
+                    SSE_BOOL_LOOP(_mm_or_si128(va, vb), pa[i] || pb[i]);
+                    break;
+                case TENSOR_OP_MINIMUM:
+                    SSE_BOOL_LOOP(_mm_and_si128(va, vb), pa[i] && pb[i]);
+                    break;
                 default:
                     tensor_free(result);
                     return TENSOR_ERR_UNSUPPORTED;
@@ -273,6 +308,8 @@ TensorStatus tensor_binary_cpu_op(Tensor **out, Tensor *a, Tensor *b, TensorOpKi
                     case TENSOR_OP_SUB: pr[i] = pa[i] && !pb[i]; break;
                     case TENSOR_OP_MUL: pr[i] = pa[i] && pb[i]; break;
                     case TENSOR_OP_DIV: pr[i] = pb[i] ? pa[i] : false; break;
+                    case TENSOR_OP_MAXIMUM: pr[i] = pa[i] || pb[i]; break;
+                    case TENSOR_OP_MINIMUM: pr[i] = pa[i] && pb[i]; break;
                     default: return TENSOR_ERR_UNSUPPORTED;
                 }
             }

@@ -135,6 +135,8 @@ for _fn in (
     lib.tensor_sub,
     lib.tensor_mul,
     lib.tensor_div,
+    lib.tensor_maximum,
+    lib.tensor_minimum,
 ):
     _fn.argtypes = [
         ctypes.POINTER(ctypes.POINTER(Tensor)),
@@ -325,6 +327,12 @@ class CTensor:
 
     def div(self, other):
         return self._binary_op(lib.tensor_div, "tensor_div", other)
+
+    def maximum(self, other):
+        return self._binary_op(lib.tensor_maximum, "tensor_maximum", other)
+
+    def minimum(self, other):
+        return self._binary_op(lib.tensor_minimum, "tensor_minimum", other)
 
     def print_info(self):
         status = lib.tensor_print_info(self.ptr)

@@ -57,6 +57,14 @@ TensorStatus tensor_div(Tensor **out, Tensor *a, Tensor *b) {
     return tensor_binary_op(out, a, b, TENSOR_OP_DIV);
 }
 
+TensorStatus tensor_maximum(Tensor **out, Tensor *a, Tensor *b) {
+    return tensor_binary_op(out, a, b, TENSOR_OP_MAXIMUM);
+}
+
+TensorStatus tensor_minimum(Tensor **out, Tensor *a, Tensor *b) {
+    return tensor_binary_op(out, a, b, TENSOR_OP_MINIMUM);
+}
+
 TensorStatus tensor_neg(Tensor **out, Tensor *a) {
     return tensor_unary_dispatch(out, a, TENSOR_OP_NEG);
 }

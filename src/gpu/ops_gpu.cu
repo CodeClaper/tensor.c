@@ -11,6 +11,8 @@ __device__ static inline float gpu_apply_binary_float(float va, float vb, Tensor
         case TENSOR_OP_SUB: return va - vb;
         case TENSOR_OP_MUL: return va * vb;
         case TENSOR_OP_DIV: return va / vb;
+        case TENSOR_OP_MAXIMUM: return va > vb ? va : vb;
+        case TENSOR_OP_MINIMUM: return va < vb ? va : vb;
         default: return 0.0f;
     }
 }
@@ -131,6 +133,8 @@ __device__ static inline T gpu_apply_binary_int(T va, T vb, TensorOpKind op) {
         case TENSOR_OP_SUB: return va - vb;
         case TENSOR_OP_MUL: return va * vb;
         case TENSOR_OP_DIV: return va / vb;
+        case TENSOR_OP_MAXIMUM: return va > vb ? va : vb;
+        case TENSOR_OP_MINIMUM: return va < vb ? va : vb;
         default: return (T)0;
     }
 }
@@ -154,6 +158,8 @@ __global__ void binary_bool_kernel(const bool *a, const bool *b, bool *out,
         case TENSOR_OP_SUB: out[i] = va && !vb; break;
         case TENSOR_OP_MUL: out[i] = va && vb; break;
         case TENSOR_OP_DIV: out[i] = vb ? va : false; break;
+        case TENSOR_OP_MAXIMUM: out[i] = va || vb; break;
+        case TENSOR_OP_MINIMUM: out[i] = va && vb; break;
         default: break;
     }
 }
@@ -214,7 +220,8 @@ TensorStatus tensor_binary_gpu_op(Tensor **out, Tensor *a, Tensor *b, TensorOpKi
     if (!a || !b || !a->storage || !b->storage) return TENSOR_ERR_NULL_PTR;
 
     if (op != TENSOR_OP_ADD && op != TENSOR_OP_SUB &&
-        op != TENSOR_OP_MUL && op != TENSOR_OP_DIV) return TENSOR_ERR_UNSUPPORTED;
+        op != TENSOR_OP_MUL && op != TENSOR_OP_DIV &&
+        op != TENSOR_OP_MAXIMUM && op != TENSOR_OP_MINIMUM) return TENSOR_ERR_UNSUPPORTED;
 
     if (a->dtype != b->dtype) return TENSOR_ERR_DTYPE_MISMATCH;
     if (a->device.type != b->device.type || a->device.index != b->device.index) return TENSOR_ERR_DEVICE_MISMATCH;

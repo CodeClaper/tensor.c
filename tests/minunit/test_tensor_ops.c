@@ -57,6 +57,8 @@ static inline float scalar_float_op(float va, float vb, TensorOpKind op) {
         case TENSOR_OP_SUB: return va - vb;
         case TENSOR_OP_MUL: return va * vb;
         case TENSOR_OP_DIV: return va / vb;
+        case TENSOR_OP_MAXIMUM: return va > vb ? va : vb;
+        case TENSOR_OP_MINIMUM: return va < vb ? va : vb;
         default: return 0.0f;
     }
 }
@@ -64,7 +66,10 @@ static inline float scalar_float_op(float va, float vb, TensorOpKind op) {
 #define SCALAR_INT_OP(va, vb, op)                                   \
     ((op) == TENSOR_OP_ADD ? (va) + (vb) :                          \
      (op) == TENSOR_OP_SUB ? (va) - (vb) :                          \
-     (op) == TENSOR_OP_MUL ? (va) * (vb) : (va) / (vb))
+     (op) == TENSOR_OP_MUL ? (va) * (vb) :                          \
+     (op) == TENSOR_OP_DIV ? (va) / (vb) :                          \
+     (op) == TENSOR_OP_MAXIMUM ? ((va) > (vb) ? (va) : (vb)) :      \
+     ((va) < (vb) ? (va) : (vb)))
 
 static inline bool scalar_bool_op(bool va, bool vb, TensorOpKind op) {
     switch (op) {
@@ -72,6 +77,8 @@ static inline bool scalar_bool_op(bool va, bool vb, TensorOpKind op) {
         case TENSOR_OP_SUB: return va && !vb;
         case TENSOR_OP_MUL: return va && vb;
         case TENSOR_OP_DIV: return vb ? va : false;
+        case TENSOR_OP_MAXIMUM: return va || vb;
+        case TENSOR_OP_MINIMUM: return va && vb;
         default: return false;
     }
 }
@@ -277,9 +284,12 @@ static void compute_big_expected(void *out, const void *a, const void *b,
 }
 
 static void run_big_binary_case(DeviceType device, DType dtype, size_t n, double *elapsed_out) {
-    static const BinaryOpFn ops[] = {tensor_add, tensor_sub, tensor_mul, tensor_div};
+    static const BinaryOpFn ops[] = {
+        tensor_add, tensor_sub, tensor_mul, tensor_div, tensor_maximum, tensor_minimum
+    };
     static const TensorOpKind kinds[] = {
-        TENSOR_OP_ADD, TENSOR_OP_SUB, TENSOR_OP_MUL, TENSOR_OP_DIV
+        TENSOR_OP_ADD, TENSOR_OP_SUB, TENSOR_OP_MUL, TENSOR_OP_DIV,
+        TENSOR_OP_MAXIMUM, TENSOR_OP_MINIMUM
     };
 
     size_t elem_size = dtype_size(dtype);
@@ -310,7 +320,7 @@ static void run_big_binary_case(DeviceType device, DType dtype, size_t n, double
     }
 
     double total_elapsed = 0.0;
-    for (int k = 0; k < 4; ++k) {
+    for (int k = 0; k < 6; ++k) {
         compute_big_expected(hexp, ha, hb, dtype, n, kinds[k]);
 
         Tensor *out = NULL;
@@ -361,9 +371,9 @@ static bool report_big_binary_perf_enabled(void) {
 }
 
 static void report_big_binary_perf(DeviceType device, DType dtype, size_t n, double elapsed) {
-    double bytes = (double)n * (double)dtype_size(dtype) * 3.0 * 4.0;
+    double bytes = (double)n * (double)dtype_size(dtype) * 3.0 * 6.0;
     double gbps = elapsed > 0.0 ? bytes / elapsed / 1e9 : 0.0;
-    printf("\n[perf] %s %-8s n=%zu ops=4 total=%.3f ms (%.2f GB/s)\n",
+    printf("\n[perf] %s %-8s n=%zu ops=6 total=%.3f ms (%.2f GB/s)\n",
            device == CPU ? "CPU" : "CUDA", dtype_name(dtype), n, elapsed * 1000.0, gbps);
 }
 
@@ -558,6 +568,80 @@ MU_TEST(test_tensor_ops_dtypes) {
     tensor_free(out);
     tensor_free(b);
     tensor_free(a);
+}
+
+MU_TEST(test_tensor_maximum_minimum) {
+    i64 shape[] = {4};
+    i64 a_values[] = {1, 9, -3, 5};
+    i64 b_values[] = {4, 2, 7, 5};
+    Tensor *a = make_filled(FLOAT32, 1, shape, a_values, 4);
+    Tensor *b = make_filled(FLOAT32, 1, shape, b_values, 4);
+    Tensor *out = NULL;
+    mu_check(a != NULL);
+    mu_check(b != NULL);
+
+    mu_assert_int_eq(TENSOR_OK, tensor_maximum(&out, a, b));
+    mu_check(out != NULL);
+    float *max_data = (float *)out->storage->data_ptr;
+    float expected_max[] = {4.0f, 9.0f, 7.0f, 5.0f};
+    for (i32 i = 0; i < 4; ++i) mu_assert_double_eq(expected_max[i], (double)max_data[i]);
+    tensor_free(out);
+    out = NULL;
+
+    mu_assert_int_eq(TENSOR_OK, tensor_minimum(&out, a, b));
+    mu_check(out != NULL);
+    float *min_data = (float *)out->storage->data_ptr;
+    float expected_min[] = {1.0f, 2.0f, -3.0f, 5.0f};
+    for (i32 i = 0; i < 4; ++i) mu_assert_double_eq(expected_min[i], (double)min_data[i]);
+    tensor_free(out);
+    out = NULL;
+
+    tensor_free(b);
+    tensor_free(a);
+
+    a = make_filled(INT32, 1, shape, a_values, 4);
+    b = make_filled(INT32, 1, shape, b_values, 4);
+    mu_check(a != NULL);
+    mu_check(b != NULL);
+    mu_assert_int_eq(TENSOR_OK, tensor_maximum(&out, a, b));
+    i32 *imax = (i32 *)out->storage->data_ptr;
+    i32 expected_imax[] = {4, 9, 7, 5};
+    for (i32 i = 0; i < 4; ++i) mu_assert_int_eq(expected_imax[i], imax[i]);
+    tensor_free(out);
+    out = NULL;
+
+    mu_assert_int_eq(TENSOR_OK, tensor_minimum(&out, a, b));
+    i32 *imin = (i32 *)out->storage->data_ptr;
+    i32 expected_imin[] = {1, 2, -3, 5};
+    for (i32 i = 0; i < 4; ++i) mu_assert_int_eq(expected_imin[i], imin[i]);
+    tensor_free(out);
+    out = NULL;
+    tensor_free(b);
+    tensor_free(a);
+
+    bool av[] = {false, false, true, true};
+    bool bv[] = {false, true, false, true};
+    Tensor *ba = make_tensor(BOOL, 1, shape);
+    Tensor *bb = make_tensor(BOOL, 1, shape);
+    mu_check(ba != NULL);
+    mu_check(bb != NULL);
+    memcpy(ba->storage->data_ptr, av, sizeof(av));
+    memcpy(bb->storage->data_ptr, bv, sizeof(bv));
+
+    mu_assert_int_eq(TENSOR_OK, tensor_maximum(&out, ba, bb));
+    bool *bmax = (bool *)out->storage->data_ptr;
+    bool expected_bmax[] = {false, true, true, true};
+    for (i32 i = 0; i < 4; ++i) mu_assert_int_eq(expected_bmax[i], bmax[i]);
+    tensor_free(out);
+    out = NULL;
+
+    mu_assert_int_eq(TENSOR_OK, tensor_minimum(&out, ba, bb));
+    bool *bmin = (bool *)out->storage->data_ptr;
+    bool expected_bmin[] = {false, false, false, true};
+    for (i32 i = 0; i < 4; ++i) mu_assert_int_eq(expected_bmin[i], bmin[i]);
+    tensor_free(out);
+    tensor_free(bb);
+    tensor_free(ba);
 }
 
 MU_TEST(test_tensor_ops_scalar_and_empty) {
@@ -974,6 +1058,7 @@ MU_TEST_SUITE(test_suite) {
     MU_RUN_TEST(test_tensor_mul_float32_2d);
     MU_RUN_TEST(test_tensor_div_float32_2d);
     MU_RUN_TEST(test_tensor_ops_int32);
+    MU_RUN_TEST(test_tensor_maximum_minimum);
     MU_RUN_TEST(test_tensor_ops_dtypes);
     MU_RUN_TEST(test_tensor_ops_scalar_and_empty);
     MU_RUN_TEST(test_tensor_ops_invalid);

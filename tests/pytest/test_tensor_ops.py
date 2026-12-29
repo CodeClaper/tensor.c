@@ -31,6 +31,8 @@ OPS = [
     ("sub", lib.tensor_sub, np.subtract, torch.subtract),
     ("mul", lib.tensor_mul, np.multiply, torch.multiply),
     ("div", lib.tensor_div, np.divide, torch.divide),
+    ("maximum", lib.tensor_maximum, np.maximum, torch.maximum),
+    ("minimum", lib.tensor_minimum, np.minimum, torch.minimum),
 ]
 
 
@@ -130,6 +132,8 @@ def test_ops_scalar():
             ("sub", 3.0),
             ("mul", 18.0),
             ("div", 2.0),
+            ("maximum", 6.0),
+            ("minimum", 3.0),
         ]:
             out = getattr(a, op_name)(b)
             try:
@@ -172,6 +176,8 @@ def test_ops_bool_truth_table():
         "sub": np.array([False, False, True, False]),
         "mul": np.array([False, False, False, True]),
         "div": np.array([False, False, False, True]),
+        "maximum": np.array([False, True, True, True]),
+        "minimum": np.array([False, False, False, True]),
     }
     a = CTensor.from_numpy(a_arr, BOOL)
     b = CTensor.from_numpy(b_arr, BOOL)
@@ -241,6 +247,8 @@ def test_ops_bfloat16_ops():
             "sub": 0x0000,
             "mul": 0x3F80,
             "div": 0x3F80,
+            "maximum": 0x3F80,
+            "minimum": 0x3F80,
         }
         for op_name, word in expected_words.items():
             out = getattr(a, op_name)(b)

@@ -11,6 +11,8 @@ static inline float apply_float_op(float a, float b, TensorOpKind op) {
         case TENSOR_OP_SUB: return a - b;
         case TENSOR_OP_MUL: return a * b;
         case TENSOR_OP_DIV: return a / b;
+        case TENSOR_OP_MAXIMUM: return a > b ? a : b;
+        case TENSOR_OP_MINIMUM: return a < b ? a : b;
         default: return 0.0f;
     }
 }
@@ -18,7 +20,10 @@ static inline float apply_float_op(float a, float b, TensorOpKind op) {
 #define APPLY_INT_OP(a, b, op)                                      \
     ((op) == TENSOR_OP_ADD ? (a) + (b) :                            \
      (op) == TENSOR_OP_SUB ? (a) - (b) :                            \
-     (op) == TENSOR_OP_MUL ? (a) * (b) : (a) / (b))
+     (op) == TENSOR_OP_MUL ? (a) * (b) :                            \
+     (op) == TENSOR_OP_DIV ? (a) / (b) :                            \
+     (op) == TENSOR_OP_MAXIMUM ? ((a) > (b) ? (a) : (b)) :          \
+     ((a) < (b) ? (a) : (b)))
 
 #if defined(__ARM_NEON) || defined(__ARM_NEON__)
 #define NEON_FLOAT32_LOOP(VEC_EXPR, SCALAR_EXPR)                                     \
@@ -165,6 +170,12 @@ TensorStatus tensor_binary_cpu_op(Tensor **out, Tensor *a, Tensor *b, TensorOpKi
                     for (size_t i = 0; i < result->numel; ++i) pr[i] = pa[i] / pb[i];
 #endif
                     break;
+                case TENSOR_OP_MAXIMUM:
+                    NEON_FLOAT32_LOOP(vmaxq_f32(va, vb), pa[i] > pb[i] ? pa[i] : pb[i]);
+                    break;
+                case TENSOR_OP_MINIMUM:
+                    NEON_FLOAT32_LOOP(vminq_f32(va, vb), pa[i] < pb[i] ? pa[i] : pb[i]);
+                    break;
                 default:
                     for (size_t i = 0; i < result->numel; ++i) pr[i] = 0.0f;
                     break;
@@ -197,6 +208,12 @@ TensorStatus tensor_binary_cpu_op(Tensor **out, Tensor *a, Tensor *b, TensorOpKi
                 case TENSOR_OP_MUL:
                     for (size_t i = 0; i < result->numel; ++i) pr[i] = pa[i] * pb[i];
                     break;
+                case TENSOR_OP_MAXIMUM:
+                    for (size_t i = 0; i < result->numel; ++i) pr[i] = pa[i] > pb[i] ? pa[i] : pb[i];
+                    break;
+                case TENSOR_OP_MINIMUM:
+                    for (size_t i = 0; i < result->numel; ++i) pr[i] = pa[i] < pb[i] ? pa[i] : pb[i];
+                    break;
                 default:
                     for (size_t i = 0; i < result->numel; ++i) pr[i] = pa[i] / pb[i];
                     break;
@@ -223,6 +240,12 @@ TensorStatus tensor_binary_cpu_op(Tensor **out, Tensor *a, Tensor *b, TensorOpKi
                 case TENSOR_OP_MUL:
                     NEON_I32_LOOP(vmulq_s32(va, vb), pa[i] * pb[i]);
                     break;
+                case TENSOR_OP_MAXIMUM:
+                    NEON_I32_LOOP(vmaxq_s32(va, vb), pa[i] > pb[i] ? pa[i] : pb[i]);
+                    break;
+                case TENSOR_OP_MINIMUM:
+                    NEON_I32_LOOP(vminq_s32(va, vb), pa[i] < pb[i] ? pa[i] : pb[i]);
+                    break;
                 default:
                     for (size_t i = 0; i < result->numel; ++i) pr[i] = pa[i] / pb[i];
                     break;
@@ -248,6 +271,12 @@ TensorStatus tensor_binary_cpu_op(Tensor **out, Tensor *a, Tensor *b, TensorOpKi
                     break;
                 case TENSOR_OP_MUL:
                     NEON_I8_LOOP(vmulq_s8(va, vb), pa[i] * pb[i]);
+                    break;
+                case TENSOR_OP_MAXIMUM:
+                    NEON_I8_LOOP(vmaxq_s8(va, vb), pa[i] > pb[i] ? pa[i] : pb[i]);
+                    break;
+                case TENSOR_OP_MINIMUM:
+                    NEON_I8_LOOP(vminq_s8(va, vb), pa[i] < pb[i] ? pa[i] : pb[i]);
                     break;
                 default:
                     for (size_t i = 0; i < result->numel; ++i) pr[i] = pa[i] / pb[i];
@@ -278,6 +307,12 @@ TensorStatus tensor_binary_cpu_op(Tensor **out, Tensor *a, Tensor *b, TensorOpKi
                 case TENSOR_OP_DIV:
                     NEON_BOOL_LOOP(vandq_u8(va, vb), pb[i] ? pa[i] : false);
                     break;
+                case TENSOR_OP_MAXIMUM:
+                    NEON_BOOL_LOOP(vorrq_u8(va, vb), pa[i] || pb[i]);
+                    break;
+                case TENSOR_OP_MINIMUM:
+                    NEON_BOOL_LOOP(vandq_u8(va, vb), pa[i] && pb[i]);
+                    break;
                 default:
                     tensor_free(result);
                     return TENSOR_ERR_UNSUPPORTED;
@@ -289,6 +324,8 @@ TensorStatus tensor_binary_cpu_op(Tensor **out, Tensor *a, Tensor *b, TensorOpKi
                     case TENSOR_OP_SUB: pr[i] = pa[i] && !pb[i]; break;
                     case TENSOR_OP_MUL: pr[i] = pa[i] && pb[i]; break;
                     case TENSOR_OP_DIV: pr[i] = pb[i] ? pa[i] : false; break;
+                    case TENSOR_OP_MAXIMUM: pr[i] = pa[i] || pb[i]; break;
+                    case TENSOR_OP_MINIMUM: pr[i] = pa[i] && pb[i]; break;
                     default: return TENSOR_ERR_UNSUPPORTED;
                 }
             }

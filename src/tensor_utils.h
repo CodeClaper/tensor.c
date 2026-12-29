@@ -27,6 +27,8 @@ static inline const char *op_kind_name(TensorOpKind op_kind) {
         case TENSOR_OP_SUB:  return "sub";
         case TENSOR_OP_MUL:  return "mul";
         case TENSOR_OP_DIV:  return "div";
+        case TENSOR_OP_MAXIMUM: return "maximum";
+        case TENSOR_OP_MINIMUM: return "minimum";
         case TENSOR_OP_NEG:  return "neg";
         case TENSOR_OP_EXP:  return "exp";
         case TENSOR_OP_SQRT: return "sqrt";
