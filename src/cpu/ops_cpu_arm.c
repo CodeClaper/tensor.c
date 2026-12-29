@@ -579,3 +579,141 @@ TensorStatus tensor_unary_op(Tensor **out, Tensor *a, TensorOpKind op) {
     *out = result;
     return TENSOR_OK;
 }
+
+TensorStatus tensor_reduce_cpu_op(Tensor *result, Tensor *a, i64 axis, TensorOpKind op) {
+    if (a->device.type != CPU) return TENSOR_ERR_UNSUPPORTED;
+
+    size_t ele_size = dtype_size(a->dtype);
+    if (ele_size == 0) return TENSOR_ERR_UNSUPPORTED;
+
+    const char *a_data = (const char *)a->storage->data_ptr + a->offset * ele_size;
+    char *out_data = (char *)result->storage->data_ptr;
+
+    size_t outer = 1;
+    size_t reduce = (size_t)a->shape[axis];
+    size_t inner = 1;
+    for (i64 d = 0; d < axis; ++d) outer *= (size_t)a->shape[d];
+    for (i64 d = axis + 1; d < a->ndim; ++d) inner *= (size_t)a->shape[d];
+    size_t out_numel = result->numel;
+
+    #define REDUCE_FLOAT(TYPE, TO_FLOAT, FROM_FLOAT)                                      \
+        do {                                                                              \
+            const TYPE *pa = (const TYPE *)a_data;                                        \
+            TYPE *pr = (TYPE *)out_data;                                                  \
+            if (reduce == 0) {                                                            \
+                float fill = (op == TENSOR_OP_MEAN) ? NAN : 0.0f;                         \
+                for (size_t n = 0; n < out_numel; ++n) pr[n] = FROM_FLOAT(fill);          \
+            } else {                                                                      \
+                for (size_t n = 0; n < out_numel; ++n) {                                  \
+                    size_t inner_idx = n % inner;                                         \
+                    size_t outer_idx = n / inner;                                         \
+                    size_t base = (outer_idx * reduce) * inner + inner_idx;               \
+                    float acc = 0.0f;                                                     \
+                    for (size_t k = 0; k < reduce; ++k) {                                 \
+                        acc += TO_FLOAT(pa[base + k * inner]);                            \
+                    }                                                                     \
+                    if (op == TENSOR_OP_MEAN) acc /= (float)reduce;                       \
+                    pr[n] = FROM_FLOAT(acc);                                              \
+                }                                                                         \
+            }                                                                             \
+        } while (0)
+
+    #define REDUCE_INT(TYPE)                                                              \
+        do {                                                                              \
+            const TYPE *pa = (const TYPE *)a_data;                                        \
+            TYPE *pr = (TYPE *)out_data;                                                  \
+            if (reduce == 0) {                                                            \
+                for (size_t n = 0; n < out_numel; ++n) pr[n] = (TYPE)0;                   \
+            } else {                                                                      \
+                for (size_t n = 0; n < out_numel; ++n) {                                  \
+                    size_t inner_idx = n % inner;                                         \
+                    size_t outer_idx = n / inner;                                         \
+                    size_t base = (outer_idx * reduce) * inner + inner_idx;               \
+                    i64 acc = 0;                                                          \
+                    for (size_t k = 0; k < reduce; ++k) {                                 \
+                        acc += (i64)pa[base + k * inner];                                 \
+                    }                                                                     \
+                    if (op == TENSOR_OP_MEAN) acc /= (i64)reduce;                         \
+                    pr[n] = (TYPE)acc;                                                    \
+                }                                                                         \
+            }                                                                             \
+        } while (0)
+
+    switch (a->dtype) {
+        case FLOAT32: {
+            const float *pa = (const float *)a_data;
+            float *pr = (float *)out_data;
+            if (reduce == 0) {
+                float fill = (op == TENSOR_OP_MEAN) ? NAN : 0.0f;
+                for (size_t n = 0; n < out_numel; ++n) pr[n] = fill;
+            } else if (inner == 1) {
+                for (size_t o = 0; o < outer; ++o) {
+                    const float *src = pa + o * reduce;
+                    float sum = 0.0f;
+#if defined(__ARM_NEON) || defined(__ARM_NEON__)
+                    float32x4_t acc = vdupq_n_f32(0.0f);
+                    size_t k = 0;
+                    for (; k + 4 <= reduce; k += 4) {
+                        acc = vaddq_f32(acc, vld1q_f32(src + k));
+                    }
+                    float lanes[4];
+                    vst1q_f32(lanes, acc);
+                    sum = lanes[0] + lanes[1] + lanes[2] + lanes[3];
+                    for (; k < reduce; ++k) sum += src[k];
+#else
+                    for (size_t k = 0; k < reduce; ++k) sum += src[k];
+#endif
+                    if (op == TENSOR_OP_MEAN) sum /= (float)reduce;
+                    pr[o] = sum;
+                }
+            } else {
+                for (size_t o = 0; o < outer; ++o) {
+                    const float *src = pa + o * reduce * inner;
+                    float *dst = pr + o * inner;
+                    size_t j = 0;
+#if defined(__ARM_NEON) || defined(__ARM_NEON__)
+                    for (; j + 4 <= inner; j += 4) {
+                        float32x4_t acc = vdupq_n_f32(0.0f);
+                        for (size_t k = 0; k < reduce; ++k) {
+                            acc = vaddq_f32(acc, vld1q_f32(src + k * inner + j));
+                        }
+                        if (op == TENSOR_OP_MEAN) {
+                            acc = vmulq_f32(acc, vdupq_n_f32(1.0f / (float)reduce));
+                        }
+                        vst1q_f32(dst + j, acc);
+                    }
+#endif
+                    for (; j < inner; ++j) {
+                        float sum = 0.0f;
+                        for (size_t k = 0; k < reduce; ++k) sum += src[k * inner + j];
+                        if (op == TENSOR_OP_MEAN) sum /= (float)reduce;
+                        dst[j] = sum;
+                    }
+                }
+            }
+            break;
+        }
+        case FLOAT16:
+            REDUCE_FLOAT(u16, f16_to_float, float_to_f16);
+            break;
+        case BFLOAT16:
+            REDUCE_FLOAT(u16, bf16_to_float, float_to_bf16);
+            break;
+        case INT64:
+            REDUCE_INT(i64);
+            break;
+        case INT32:
+            REDUCE_INT(i32);
+            break;
+        case INT8:
+            REDUCE_INT(i8);
+            break;
+        default:
+            return TENSOR_ERR_UNSUPPORTED;
+    }
+
+    #undef REDUCE_INT
+    #undef REDUCE_FLOAT
+
+    return TENSOR_OK;
+}

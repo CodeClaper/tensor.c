@@ -10,6 +10,7 @@ A small, dependency-free tensor library written in pure C.
 - Tensor creation: `tensor_create`, `tensor_create_zeros`, `tensor_create_ones`, `tensor_create_randn`
 - Indexed element access with `tensor_get_ptr` and `tensor_set_ptr`
 - Elementwise arithmetic operations: `tensor_add`, `tensor_sub`, `tensor_mul`, `tensor_div`, `tensor_maximum`, `tensor_minimum`
+- Dimension reductions: `tensor_sum`, `tensor_mean`
 - Views and layout operations: `tensor_view`, `tensor_transpose`, `tensor_contiguous`
 - Contiguity checks with `tensor_is_contiguous`
 - Tensor inspection with `tensor_print_info` and `tensor_print_data`
@@ -22,13 +23,13 @@ A small, dependency-free tensor library written in pure C.
 | --- | --- | --- |
 | core | `tensor_core.h` | `tensor_create`, `tensor_create_randn`, `tensor_create_zeros`, `tensor_create_ones`, `tensor_free`, `tensor_is_contiguous`, `tensor_get_ptr`, `tensor_set_ptr` |
 | io | `tensor_io.h` | `tensor_print_info`, `tensor_print_data` |
-| ops | `tensorce_ops.h` | `tensor_add`, `tensor_sub`, `tensor_mul`, `tensor_div`, `tensor_maximum`, `tensor_minimum` |
+| ops | `tensorce_ops.h` | `tensor_add`, `tensor_sub`, `tensor_mul`, `tensor_div`, `tensor_maximum`, `tensor_minimum`, `tensor_sum`, `tensor_mean` |
 | views | `tensor_view.h` | `tensor_contiguous`, `tensor_view`, `tensor_transpose` |
 
 ## Status
 
 Early development. Core tensor creation, storage, element access, printing, and
-elementwise arithmetic (`add`, `sub`, `mul`, `div`, `maximum`, `minimum`) are implemented, along with
+elementwise arithmetic (`add`, `sub`, `mul`, `div`, `maximum`, `minimum`) and reductions (`sum`, `mean`) are implemented, along with
 `tensor_view`, `tensor_transpose`, and `tensor_contiguous`. `tensor_create_randn`
 supports floating-point dtypes only. Broadcasting, matrix multiplication,
 reductions, and the remaining view operations (`tensor_reshape`, `tensor_permute`,

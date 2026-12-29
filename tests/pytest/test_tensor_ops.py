@@ -262,6 +262,28 @@ def test_ops_bfloat16_ops():
         a.free()
 
 
+def test_sum_mean():
+    shape = (2, 3)
+    arr = np.arange(1, 7, dtype=np.float32).reshape(shape)
+    a = CTensor.from_numpy(arr, FLOAT32)
+    try:
+        for dim, np_dtype in [(0, (3,)), (1, (2,)), (-1, (2,))]:
+            out_sum = a.sum(dim)
+            try:
+                assert out_sum.shape == np_dtype
+                np.testing.assert_array_equal(out_sum.to_numpy(), arr.sum(axis=dim))
+            finally:
+                out_sum.free()
+            out_mean = a.mean(dim)
+            try:
+                assert out_mean.shape == np_dtype
+                np.testing.assert_allclose(out_mean.to_numpy(), arr.mean(axis=dim))
+            finally:
+                out_mean.free()
+    finally:
+        a.free()
+
+
 @pytest.mark.parametrize("op_name, c_op, np_op, torch_op", OPS, ids=[o[0] for o in OPS])
 def test_ops_invalid_null_args(op_name, c_op, np_op, torch_op):
     shape = (2, 3)

@@ -34,6 +34,8 @@ static inline const char *op_kind_name(TensorOpKind op_kind) {
         case TENSOR_OP_SQRT: return "sqrt";
         case TENSOR_OP_SIN:  return "sin";
         case TENSOR_OP_COS:  return "cos";
+        case TENSOR_OP_SUM:  return "sum";
+        case TENSOR_OP_MEAN: return "mean";
         default:             return "unknown";
     }
 }

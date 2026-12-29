@@ -65,6 +65,71 @@ TensorStatus tensor_minimum(Tensor **out, Tensor *a, Tensor *b) {
     return tensor_binary_op(out, a, b, TENSOR_OP_MINIMUM);
 }
 
+static TensorStatus tensor_reduce_op(Tensor **out, Tensor *a, i32 dim, TensorOpKind op) {
+    if (!out) return TENSOR_ERR_NULL_PTR;
+    *out = NULL;
+    if (!a || !a->storage) return TENSOR_ERR_NULL_PTR;
+    if (op != TENSOR_OP_SUM && op != TENSOR_OP_MEAN) return TENSOR_ERR_UNSUPPORTED;
+    if (a->dtype == BOOL) return TENSOR_ERR_UNSUPPORTED;
+    if (a->ndim <= 0) return TENSOR_ERR_INVALID_DIM;
+
+    i64 axis = (i64)dim;
+    if (axis < 0) axis += a->ndim;
+    if (axis < 0 || axis >= a->ndim) return TENSOR_ERR_INVALID_DIM;
+
+    bool a_contiguous = false;
+    TensorStatus status = tensor_is_contiguous(a, &a_contiguous);
+    if (status != TENSOR_OK) return status;
+    if (!a_contiguous) return TENSOR_ERR_NOT_CONTIGUOUS;
+
+    size_t ele_size = dtype_size(a->dtype);
+    if (ele_size == 0) return TENSOR_ERR_UNSUPPORTED;
+    if (a->numel > 0 && !a->storage->data_ptr) return TENSOR_ERR_NULL_PTR;
+
+    i64 out_shape[TENSOR_MAX_DIM] = {0};
+    for (i64 d = 0; d < a->ndim; ++d) {
+        if (d < axis) out_shape[d] = a->shape[d];
+        else if (d > axis) out_shape[d - 1] = a->shape[d];
+    }
+
+    Tensor *result = NULL;
+    status = tensor_create(&result, a->dtype, a->ndim - 1, out_shape, a->device.type);
+    if (status != TENSOR_OK) return status;
+
+    if (result->numel == 0) {
+        *out = result;
+        return TENSOR_OK;
+    }
+
+    switch (a->device.type) {
+        case CPU:
+            status = tensor_reduce_cpu_op(result, a, axis, op);
+            break;
+        case CUDA:
+            status = tensor_reduce_gpu_op(result, a, axis, op);
+            break;
+        default:
+            status = TENSOR_ERR_UNSUPPORTED;
+            break;
+    }
+
+    if (status != TENSOR_OK) {
+        tensor_free(result);
+        return status;
+    }
+
+    *out = result;
+    return TENSOR_OK;
+}
+
+TensorStatus tensor_sum(Tensor **out, Tensor *a, i32 dim) {
+    return tensor_reduce_op(out, a, dim, TENSOR_OP_SUM);
+}
+
+TensorStatus tensor_mean(Tensor **out, Tensor *a, i32 dim) {
+    return tensor_reduce_op(out, a, dim, TENSOR_OP_MEAN);
+}
+
 TensorStatus tensor_neg(Tensor **out, Tensor *a) {
     return tensor_unary_dispatch(out, a, TENSOR_OP_NEG);
 }

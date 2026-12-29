@@ -9,6 +9,7 @@ extern "C" {
 
 TensorStatus tensor_binary_gpu_op(Tensor **out, Tensor *a, Tensor *b, TensorOpKind op);
 TensorStatus tensor_unary_gpu_op(Tensor **out, Tensor *a, TensorOpKind op);
+TensorStatus tensor_reduce_gpu_op(Tensor *result, Tensor *a, i64 axis, TensorOpKind op);
 
 #ifdef __cplusplus
 }

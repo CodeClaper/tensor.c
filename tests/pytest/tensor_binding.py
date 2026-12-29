@@ -145,6 +145,14 @@ for _fn in (
     ]
     _fn.restype = ctypes.c_int
 
+for _fn in (lib.tensor_sum, lib.tensor_mean):
+    _fn.argtypes = [
+        ctypes.POINTER(ctypes.POINTER(Tensor)),
+        ctypes.POINTER(Tensor),
+        ctypes.c_int32,
+    ]
+    _fn.restype = ctypes.c_int
+
 for _fn in (lib.tensor_print_info, lib.tensor_print_data):
     _fn.argtypes = [ctypes.POINTER(Tensor)]
     _fn.restype = ctypes.c_int
@@ -333,6 +341,18 @@ class CTensor:
 
     def minimum(self, other):
         return self._binary_op(lib.tensor_minimum, "tensor_minimum", other)
+
+    def _reduce_op(self, fn, name, dim):
+        ptr = ctypes.POINTER(Tensor)()
+        status = fn(ctypes.byref(ptr), self.ptr, int(dim))
+        check_status(status, name)
+        return CTensor(ptr)
+
+    def sum(self, dim):
+        return self._reduce_op(lib.tensor_sum, "tensor_sum", dim)
+
+    def mean(self, dim):
+        return self._reduce_op(lib.tensor_mean, "tensor_mean", dim)
 
     def print_info(self):
         status = lib.tensor_print_info(self.ptr)

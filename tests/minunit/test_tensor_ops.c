@@ -644,6 +644,182 @@ MU_TEST(test_tensor_maximum_minimum) {
     tensor_free(ba);
 }
 
+MU_TEST(test_tensor_sum_mean) {
+    i64 shape[] = {2, 3};
+    i64 values[] = {1, 2, 3, 4, 5, 6};
+    Tensor *a = make_filled(FLOAT32, 2, shape, values, 6);
+    Tensor *out = NULL;
+    mu_check(a != NULL);
+
+    mu_assert_int_eq(TENSOR_OK, tensor_sum(&out, a, 0));
+    mu_check(out != NULL);
+    mu_assert_int_eq(1, (int)out->ndim);
+    mu_assert_int_eq(3, (int)out->shape[0]);
+    float *sum0 = (float *)out->storage->data_ptr;
+    float expected_sum0[] = {5.0f, 7.0f, 9.0f};
+    for (i32 i = 0; i < 3; ++i) mu_assert_double_eq(expected_sum0[i], (double)sum0[i]);
+    tensor_free(out);
+    out = NULL;
+
+    mu_assert_int_eq(TENSOR_OK, tensor_sum(&out, a, 1));
+    mu_check(out != NULL);
+    mu_assert_int_eq(2, (int)out->shape[0]);
+    float *sum1 = (float *)out->storage->data_ptr;
+    float expected_sum1[] = {6.0f, 15.0f};
+    for (i32 i = 0; i < 2; ++i) mu_assert_double_eq(expected_sum1[i], (double)sum1[i]);
+    tensor_free(out);
+    out = NULL;
+
+    mu_assert_int_eq(TENSOR_OK, tensor_mean(&out, a, 0));
+    mu_check(out != NULL);
+    float *mean0 = (float *)out->storage->data_ptr;
+    float expected_mean0[] = {2.5f, 3.5f, 4.5f};
+    for (i32 i = 0; i < 3; ++i) mu_assert_double_eq(expected_mean0[i], (double)mean0[i]);
+    tensor_free(out);
+    out = NULL;
+
+    mu_assert_int_eq(TENSOR_OK, tensor_mean(&out, a, -1));
+    mu_check(out != NULL);
+    float *mean1 = (float *)out->storage->data_ptr;
+    float expected_mean1[] = {2.0f, 5.0f};
+    for (i32 i = 0; i < 2; ++i) mu_assert_double_eq(expected_mean1[i], (double)mean1[i]);
+    tensor_free(out);
+    out = NULL;
+    tensor_free(a);
+
+    i64 shape1d[] = {4};
+    i64 values1d[] = {1, 2, 3, 4};
+    a = make_filled(FLOAT32, 1, shape1d, values1d, 4);
+    mu_check(a != NULL);
+    mu_assert_int_eq(TENSOR_OK, tensor_sum(&out, a, 0));
+    mu_assert_int_eq(0, (int)out->ndim);
+    mu_assert_int_eq(1, (int)out->numel);
+    mu_assert_double_eq(10.0, (double)*(float *)out->storage->data_ptr);
+    tensor_free(out);
+    out = NULL;
+    mu_assert_int_eq(TENSOR_OK, tensor_mean(&out, a, 0));
+    mu_assert_double_eq(2.5, (double)*(float *)out->storage->data_ptr);
+    tensor_free(out);
+    out = NULL;
+    tensor_free(a);
+
+    i64 shape3d[] = {2, 2, 3};
+    i64 values3d[] = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12};
+    a = make_filled(FLOAT32, 3, shape3d, values3d, 12);
+    mu_check(a != NULL);
+    mu_assert_int_eq(TENSOR_OK, tensor_sum(&out, a, 1));
+    mu_assert_int_eq(2, (int)out->ndim);
+    mu_assert_int_eq(2, (int)out->shape[0]);
+    mu_assert_int_eq(3, (int)out->shape[1]);
+    float *sum3d = (float *)out->storage->data_ptr;
+    float expected_sum3d[] = {5, 7, 9, 17, 19, 21};
+    for (i32 i = 0; i < 6; ++i) mu_assert_double_eq(expected_sum3d[i], (double)sum3d[i]);
+    tensor_free(out);
+    out = NULL;
+    tensor_free(a);
+
+    i64 int_values[] = {10, 20, 30, 40};
+    a = make_filled(INT32, 1, shape1d, int_values, 4);
+    mu_check(a != NULL);
+    mu_assert_int_eq(TENSOR_OK, tensor_sum(&out, a, 0));
+    mu_assert_int_eq(100, *(i32 *)out->storage->data_ptr);
+    tensor_free(out);
+    out = NULL;
+    mu_assert_int_eq(TENSOR_OK, tensor_mean(&out, a, 0));
+    mu_assert_int_eq(25, *(i32 *)out->storage->data_ptr);
+    tensor_free(out);
+    out = NULL;
+
+    mu_assert_int_eq(TENSOR_ERR_INVALID_DIM, tensor_sum(&out, a, 1));
+    mu_check(out == NULL);
+    out = (Tensor *)0x1;
+    mu_assert_int_eq(TENSOR_ERR_INVALID_DIM, tensor_mean(&out, a, -2));
+    mu_check(out == NULL);
+    out = (Tensor *)0x1;
+    mu_assert_int_eq(TENSOR_ERR_NULL_PTR, tensor_sum(&out, NULL, 0));
+    mu_check(out == NULL);
+    tensor_free(a);
+
+    i64 shape_bool[] = {3};
+    Tensor *b = make_tensor(BOOL, 1, shape_bool);
+    mu_check(b != NULL);
+    mu_assert_int_eq(TENSOR_ERR_UNSUPPORTED, tensor_sum(&out, b, 0));
+    mu_check(out == NULL);
+    mu_assert_int_eq(TENSOR_ERR_UNSUPPORTED, tensor_mean(&out, b, 0));
+    mu_check(out == NULL);
+    tensor_free(b);
+
+    i64 shape_sq[] = {2, 2};
+    a = make_ones(FLOAT32, 2, shape_sq);
+    Tensor *t = make_transpose(a, 0, 1);
+    mu_check(a != NULL);
+    mu_check(t != NULL);
+    mu_assert_int_eq(TENSOR_ERR_NOT_CONTIGUOUS, tensor_sum(&out, t, 0));
+    mu_check(out == NULL);
+    mu_assert_int_eq(TENSOR_ERR_NOT_CONTIGUOUS, tensor_mean(&out, t, 0));
+    mu_check(out == NULL);
+    tensor_free(t);
+    tensor_free(a);
+
+    i64 empty_shape[] = {2, 0, 2};
+    a = make_tensor(FLOAT32, 3, empty_shape);
+    mu_check(a != NULL);
+    mu_assert_int_eq(TENSOR_OK, tensor_sum(&out, a, 1));
+    mu_check(out != NULL);
+    mu_assert_int_eq(4, (int)out->numel);
+    for (i32 i = 0; i < 4; ++i) {
+        mu_assert_double_eq(0.0, (double)((float *)out->storage->data_ptr)[i]);
+    }
+    tensor_free(out);
+    out = NULL;
+    mu_assert_int_eq(TENSOR_OK, tensor_mean(&out, a, 1));
+    mu_check(out != NULL);
+    mu_assert_int_eq(4, (int)out->numel);
+    for (i32 i = 0; i < 4; ++i) {
+        mu_check(isnan(((float *)out->storage->data_ptr)[i]));
+    }
+    tensor_free(out);
+    out = NULL;
+    tensor_free(a);
+}
+
+MU_TEST(test_tensor_sum_mean_cuda) {
+    i64 shape[] = {2, 3};
+    i64 values[] = {1, 2, 3, 4, 5, 6};
+    Tensor *cpu = make_filled(FLOAT32, 2, shape, values, 6);
+    mu_check(cpu != NULL);
+    Device cuda = {CUDA, 0};
+    Device cpu_device = {CPU, 0};
+    Tensor *gpu = NULL;
+    mu_assert_int_eq(TENSOR_OK, tensor_to_device(&gpu, cpu, cuda));
+
+    Tensor *out = NULL;
+    mu_assert_int_eq(TENSOR_OK, tensor_sum(&out, gpu, 0));
+    mu_check(out != NULL);
+    mu_assert_int_eq(CUDA, (int)out->device.type);
+    Tensor *back = NULL;
+    mu_assert_int_eq(TENSOR_OK, tensor_to_device(&back, out, cpu_device));
+    float *sum0 = (float *)back->storage->data_ptr;
+    float expected_sum0[] = {5.0f, 7.0f, 9.0f};
+    for (i32 i = 0; i < 3; ++i) mu_assert_double_eq(expected_sum0[i], (double)sum0[i]);
+    tensor_free(back);
+    tensor_free(out);
+    out = NULL;
+
+    mu_assert_int_eq(TENSOR_OK, tensor_mean(&out, gpu, -1));
+    mu_check(out != NULL);
+    back = NULL;
+    mu_assert_int_eq(TENSOR_OK, tensor_to_device(&back, out, cpu_device));
+    float *mean1 = (float *)back->storage->data_ptr;
+    float expected_mean1[] = {2.0f, 5.0f};
+    for (i32 i = 0; i < 2; ++i) mu_assert_double_eq(expected_mean1[i], (double)mean1[i]);
+    tensor_free(back);
+    tensor_free(out);
+
+    tensor_free(gpu);
+    tensor_free(cpu);
+}
+
 MU_TEST(test_tensor_ops_scalar_and_empty) {
     Tensor *a = make_ones(FLOAT32, 0, NULL);
     Tensor *b = make_ones(FLOAT32, 0, NULL);
@@ -1059,6 +1235,8 @@ MU_TEST_SUITE(test_suite) {
     MU_RUN_TEST(test_tensor_div_float32_2d);
     MU_RUN_TEST(test_tensor_ops_int32);
     MU_RUN_TEST(test_tensor_maximum_minimum);
+    MU_RUN_TEST(test_tensor_sum_mean);
+    MU_RUN_TEST(test_tensor_sum_mean_cuda);
     MU_RUN_TEST(test_tensor_ops_dtypes);
     MU_RUN_TEST(test_tensor_ops_scalar_and_empty);
     MU_RUN_TEST(test_tensor_ops_invalid);
