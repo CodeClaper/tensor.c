@@ -168,3 +168,82 @@ TensorStatus tensor_transpose(Tensor **out, Tensor *tensor, i64 dim0, i64 dim1) 
     *out = view;
     return TENSOR_OK;
 }
+
+TensorStatus tensor_concat(Tensor **out, const Tensor **tensor, i32 count, i32 dim) {
+    if (!out || !tensor || count <= 0) return TENSOR_ERR_NULL_PTR;
+    *out = NULL;
+    if (!tensor[0] || !tensor[0]->storage) return TENSOR_ERR_NULL_PTR;
+
+    Tensor *base = (Tensor *)tensor[0];
+    if (base->ndim <= 0) return TENSOR_ERR_INVALID_DIM;
+
+    i64 axis = (i64)dim;
+    if (axis < 0) axis += base->ndim;
+    if (axis < 0 || axis >= base->ndim) return TENSOR_ERR_INVALID_DIM;
+
+    i64 new_shape[TENSOR_MAX_DIM] = {0};
+    for (i64 i = 0; i < base->ndim; i++) new_shape[i] = base->shape[i];
+
+    size_t total_along_dim = 0;
+    for (i32 i = 0; i < count; i++) {
+        Tensor *t = (Tensor *)tensor[i];
+        if (!t || !t->storage) return TENSOR_ERR_NULL_PTR;
+        if (t->ndim != base->ndim) return TENSOR_ERR_SHAPE_MISMATCH;
+        if (t->dtype != base->dtype) return TENSOR_ERR_DTYPE_MISMATCH;
+        if (t->device.type != base->device.type || t->device.index != base->device.index) return TENSOR_ERR_DEVICE_MISMATCH;
+        for (i64 d = 0; d < base->ndim; d++) {
+            if (d == axis) continue;
+            if (t->shape[d] != base->shape[d]) return TENSOR_ERR_SHAPE_MISMATCH;
+        }
+        if (t->shape[axis] < 0) return TENSOR_ERR_INVALID_DIM;
+        if ((size_t)t->shape[axis] > SIZE_MAX - total_along_dim) return TENSOR_ERR_INVALID_DIM;
+        total_along_dim += (size_t)t->shape[axis];
+    }
+    if (total_along_dim > (size_t)INT64_MAX) return TENSOR_ERR_INVALID_DIM;
+    new_shape[axis] = (i64)total_along_dim;
+
+    Tensor *result = NULL;
+    TensorStatus status = tensor_create(&result, base->dtype, base->ndim, new_shape, base->device.type);
+    if (status != TENSOR_OK) return status;
+
+    size_t ele_size = dtype_size(base->dtype);
+    if (ele_size == 0) {
+        tensor_free(result);
+        return TENSOR_ERR_UNSUPPORTED;
+    }
+
+    char *dst_base = (char *)result->storage->data_ptr;
+    i64 axis_offset = 0;
+
+    for (i32 i = 0; i < count; i++) {
+        Tensor *src = (Tensor *)tensor[i];
+        if (src->numel > 0) {
+            i64 indices[TENSOR_MAX_DIM] = {0};
+            for (size_t n = 0; n < src->numel; n++) {
+                void *src_ptr = NULL;
+                status = tensor_get_ptr(src, indices, &src_ptr);
+                if (status != TENSOR_OK) {
+                    tensor_free(result);
+                    return status;
+                }
+
+                size_t dst_element = 0;
+                for (i64 d = 0; d < result->ndim; d++) {
+                    i64 idx = indices[d] + (d == axis ? axis_offset : 0);
+                    dst_element += (size_t)idx * (size_t)result->stride[d];
+                }
+                memcpy(dst_base + dst_element * ele_size, src_ptr, ele_size);
+
+                for (i64 d = src->ndim - 1; d >= 0; d--) {
+                    indices[d]++;
+                    if (indices[d] < src->shape[d]) break;
+                    indices[d] = 0;
+                }
+            }
+        }
+        axis_offset += src->shape[axis];
+    }
+
+    *out = result;
+    return TENSOR_OK;
+}
