@@ -25,7 +25,7 @@ else
 $(error Unsupported CPU architecture: $(ARCH))
 endif
 
-SRCS_C := $(wildcard *.c) $(filter-out cpu/ops_cpu_x86.c cpu/ops_cpu_arm.c,$(wildcard cpu/*.c)) $(CPU_ARCH_SRC)
+SRCS_C := $(wildcard *.c) $(filter-out cpu/ops_cpu_x86.c cpu/ops_cpu_arm.c,$(wildcard cpu/*.c)) $(CPU_ARCH_SRC) $(wildcard nn/*.c)
 SRCS_CU := $(wildcard gpu/*.cu)
 OBJS   := $(SRCS_C:.c=.o) $(SRCS_CU:.cu=.o)
 DEPS   := $(OBJS:.o=.d)

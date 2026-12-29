@@ -1,0 +1,175 @@
+#include "nn.h"
+#include "nn_utils.h"
+#include <stddef.h>
+#include <string.h>
+
+static TensorStatus linear_forward_impl(Module *self, Tensor **out, Tensor *input);
+static void linear_destroy_impl(Module *self);
+
+static const ModuleOps linear_module_ops = {
+    linear_forward_impl,
+    linear_destroy_impl
+};
+
+static TensorStatus linear_forward_cpu(Tensor *weight, Tensor *bias,
+                                       Tensor *input, Tensor **out) {
+    i64 in_features = input->shape[input->ndim - 1];
+    i64 out_features = weight->shape[0];
+    i64 out_shape[TENSOR_MAX_DIM] = {0};
+    for (i64 d = 0; d < input->ndim; ++d) out_shape[d] = input->shape[d];
+    out_shape[input->ndim - 1] = out_features;
+
+    Tensor *result = NULL;
+    TensorStatus status = tensor_create(&result, input->dtype, input->ndim, out_shape, CPU);
+    if (status != TENSOR_OK) return status;
+    if (result->numel == 0) {
+        *out = result;
+        return TENSOR_OK;
+    }
+
+    size_t elem_size = dtype_size(input->dtype);
+    const char *in_base = (const char *)input->storage->data_ptr + input->offset * elem_size;
+    const char *w_base = (const char *)weight->storage->data_ptr + weight->offset * elem_size;
+    const char *b_base = bias
+        ? (const char *)bias->storage->data_ptr + bias->offset * elem_size
+        : NULL;
+    char *out_base = (char *)result->storage->data_ptr;
+
+    size_t rows = input->numel / (size_t)in_features;
+    for (size_t row = 0; row < rows; ++row) {
+        for (i64 o = 0; o < out_features; ++o) {
+            float sum = bias ? nn_load_float(b_base, input->dtype, (size_t)o) : 0.0f;
+            for (i64 k = 0; k < in_features; ++k) {
+                float x = nn_load_float(in_base, input->dtype,
+                                        row * (size_t)in_features + (size_t)k);
+                float w = nn_load_float(w_base, input->dtype,
+                                        (size_t)o * (size_t)in_features + (size_t)k);
+                sum += x * w;
+            }
+            nn_store_float(out_base, input->dtype,
+                           row * (size_t)out_features + (size_t)o, sum);
+        }
+    }
+
+    *out = result;
+    return TENSOR_OK;
+}
+
+TensorStatus linear_forward(Linear *linear, Tensor **out, Tensor *input) {
+    if (!out) return TENSOR_ERR_NULL_PTR;
+    *out = NULL;
+    if (!linear || !linear->weight || !input || !input->storage) return TENSOR_ERR_NULL_PTR;
+    if (!linear->weight->storage) return TENSOR_ERR_NULL_PTR;
+    if (linear->bias && !linear->bias->storage) return TENSOR_ERR_NULL_PTR;
+
+    if (!nn_is_float_dtype(input->dtype)) return TENSOR_ERR_UNSUPPORTED;
+    if (linear->weight->dtype != input->dtype) return TENSOR_ERR_DTYPE_MISMATCH;
+    if (linear->bias && linear->bias->dtype != input->dtype) return TENSOR_ERR_DTYPE_MISMATCH;
+    if (!nn_device_equal(linear->weight->device, input->device)) {
+        return TENSOR_ERR_DEVICE_MISMATCH;
+    }
+    if (linear->bias && !nn_device_equal(linear->bias->device, input->device)) {
+        return TENSOR_ERR_DEVICE_MISMATCH;
+    }
+
+    if (input->ndim <= 0) return TENSOR_ERR_INVALID_DIM;
+    if (linear->weight->ndim != 2) return TENSOR_ERR_SHAPE_MISMATCH;
+    i64 in_features = input->shape[input->ndim - 1];
+    i64 out_features = linear->weight->shape[0];
+    if (in_features <= 0 || out_features <= 0) return TENSOR_ERR_INVALID_DIM;
+    if (linear->weight->shape[1] != in_features) return TENSOR_ERR_SHAPE_MISMATCH;
+    if (linear->bias) {
+        if (linear->bias->ndim != 1 || linear->bias->shape[0] != out_features) {
+            return TENSOR_ERR_SHAPE_MISMATCH;
+        }
+    }
+
+    bool contiguous = false;
+    TensorStatus status = tensor_is_contiguous(input, &contiguous);
+    if (status != TENSOR_OK) return status;
+    if (!contiguous) return TENSOR_ERR_NOT_CONTIGUOUS;
+    status = tensor_is_contiguous(linear->weight, &contiguous);
+    if (status != TENSOR_OK) return status;
+    if (!contiguous) return TENSOR_ERR_NOT_CONTIGUOUS;
+    if (linear->bias) {
+        status = tensor_is_contiguous(linear->bias, &contiguous);
+        if (status != TENSOR_OK) return status;
+        if (!contiguous) return TENSOR_ERR_NOT_CONTIGUOUS;
+    }
+
+    bool input_owned = false;
+    bool weight_owned = false;
+    bool bias_owned = false;
+    Tensor *input_cpu = NULL;
+    Tensor *weight_cpu = NULL;
+    Tensor *bias_cpu = NULL;
+    Tensor *result = NULL;
+
+    status = nn_to_cpu(input, &input_cpu, &input_owned);
+    if (status != TENSOR_OK) goto cleanup;
+    status = nn_to_cpu(linear->weight, &weight_cpu, &weight_owned);
+    if (status != TENSOR_OK) goto cleanup;
+    if (linear->bias) {
+        status = nn_to_cpu(linear->bias, &bias_cpu, &bias_owned);
+        if (status != TENSOR_OK) goto cleanup;
+    }
+
+    status = linear_forward_cpu(weight_cpu, bias_cpu, input_cpu, &result);
+
+cleanup:
+    if (bias_owned) tensor_free(bias_cpu);
+    if (weight_owned) tensor_free(weight_cpu);
+    if (input_owned) tensor_free(input_cpu);
+    if (status != TENSOR_OK) return status;
+
+    return nn_from_cpu(out, result, input->device);
+}
+
+void linear_destroy(Linear *linear) {
+    if (!linear) return;
+    if (linear->weight) {
+        tensor_free(linear->weight);
+        linear->weight = NULL;
+    }
+    if (linear->bias) {
+        tensor_free(linear->bias);
+        linear->bias = NULL;
+    }
+}
+
+TensorStatus linear_init(Linear *linear, Module *module,
+                         i64 in_features, i64 out_features, Device device) {
+    if (!linear || !module) return TENSOR_ERR_NULL_PTR;
+    memset(linear, 0, sizeof(*linear));
+    module->ops = NULL;
+    module->impl = NULL;
+
+    if (in_features <= 0 || out_features <= 0) return TENSOR_ERR_INVALID_DIM;
+    if (!nn_is_supported_device(device)) return TENSOR_ERR_UNSUPPORTED;
+
+    i64 weight_shape[2] = {out_features, in_features};
+    i64 bias_shape[1] = {out_features};
+
+    TensorStatus status = nn_create_constant(&linear->weight, FLOAT32, 2,
+                                             weight_shape, device, false);
+    if (status != TENSOR_OK) return status;
+
+    status = nn_create_constant(&linear->bias, FLOAT32, 1,
+                                bias_shape, device, false);
+    if (status != TENSOR_OK) {
+        linear_destroy(linear);
+        return status;
+    }
+
+    module->ops = &linear_module_ops;
+    module->impl = linear;
+    return TENSOR_OK;
+}
+
+static TensorStatus linear_forward_impl(Module *self, Tensor **out, Tensor *input) {
+    return linear_forward((Linear *)self->impl, out, input);
+}
+
+static void linear_destroy_impl(Module *self) {
+    linear_destroy((Linear *)self->impl);
+}
