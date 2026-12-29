@@ -170,8 +170,9 @@ TensorStatus tensor_transpose(Tensor **out, Tensor *tensor, i64 dim0, i64 dim1) 
 }
 
 TensorStatus tensor_concat(Tensor **out, const Tensor **tensor, i32 count, i32 dim) {
-    if (!out || !tensor || count <= 0) return TENSOR_ERR_NULL_PTR;
+    if (!out) return TENSOR_ERR_NULL_PTR;
     *out = NULL;
+    if (!tensor || count <= 0) return TENSOR_ERR_NULL_PTR;
     if (!tensor[0] || !tensor[0]->storage) return TENSOR_ERR_NULL_PTR;
 
     Tensor *base = (Tensor *)tensor[0];

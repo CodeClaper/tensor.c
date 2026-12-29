@@ -398,6 +398,229 @@ MU_TEST(test_tensor_contiguous_preserves_offset_data) {
     tensor_free(t);
 }
 
+MU_TEST(test_tensor_concat_2d_dim0) {
+    i64 shape_a[] = {2, 3};
+    i64 shape_b[] = {1, 3};
+    Tensor *a = make_tensor(INT32, 2, shape_a);
+    Tensor *b = make_tensor(INT32, 2, shape_b);
+    i32 *pa = (i32 *)a->storage->data_ptr;
+    i32 *pb = (i32 *)b->storage->data_ptr;
+    for (i32 i = 0; i < 6; i++) pa[i] = i;
+    for (i32 i = 0; i < 3; i++) pb[i] = 6 + i;
+
+    const Tensor *inputs[] = {a, b};
+    Tensor *out = NULL;
+    mu_assert_int_eq(TENSOR_OK, tensor_concat(&out, inputs, 2, 0));
+    mu_check(out != NULL);
+    mu_check(out != a);
+    mu_check(out != b);
+    mu_check(out->storage != a->storage);
+    mu_assert_int_eq(2, (int)out->ndim);
+    mu_assert_int_eq(3, (int)out->shape[0]);
+    mu_assert_int_eq(3, (int)out->shape[1]);
+    mu_assert_int_eq(9, (int)out->numel);
+    mu_assert_int_eq(3, (int)out->stride[0]);
+    mu_assert_int_eq(1, (int)out->stride[1]);
+    mu_assert_int_eq(0, (int)out->offset);
+    mu_check(out->is_contiguous);
+    mu_check(!out->is_view);
+    mu_assert_int_eq(1, out->storage->ref_count);
+    mu_assert_int_eq(1, a->storage->ref_count);
+    mu_assert_int_eq(1, b->storage->ref_count);
+
+    i32 *dst = (i32 *)out->storage->data_ptr;
+    i32 expected[] = {0, 1, 2, 3, 4, 5, 6, 7, 8};
+    for (i32 i = 0; i < 9; i++) {
+        mu_assert_int_eq(expected[i], dst[i]);
+    }
+
+    tensor_free(out);
+    tensor_free(b);
+    tensor_free(a);
+}
+
+MU_TEST(test_tensor_concat_2d_dim1) {
+    i64 shape_a[] = {2, 3};
+    i64 shape_b[] = {2, 2};
+    Tensor *a = make_tensor(INT32, 2, shape_a);
+    Tensor *b = make_tensor(INT32, 2, shape_b);
+    i32 *pa = (i32 *)a->storage->data_ptr;
+    i32 *pb = (i32 *)b->storage->data_ptr;
+    for (i32 i = 0; i < 6; i++) pa[i] = i;
+    for (i32 i = 0; i < 4; i++) pb[i] = 6 + i;
+
+    const Tensor *inputs[] = {a, b};
+    Tensor *out = NULL;
+    mu_assert_int_eq(TENSOR_OK, tensor_concat(&out, inputs, 2, 1));
+    mu_check(out != NULL);
+    mu_assert_int_eq(2, (int)out->ndim);
+    mu_assert_int_eq(2, (int)out->shape[0]);
+    mu_assert_int_eq(5, (int)out->shape[1]);
+    mu_assert_int_eq(10, (int)out->numel);
+    mu_assert_int_eq(5, (int)out->stride[0]);
+    mu_assert_int_eq(1, (int)out->stride[1]);
+    mu_check(out->is_contiguous);
+
+    i32 *dst = (i32 *)out->storage->data_ptr;
+    i32 expected[] = {0, 1, 2, 6, 7, 3, 4, 5, 8, 9};
+    for (i32 i = 0; i < 10; i++) {
+        mu_assert_int_eq(expected[i], dst[i]);
+    }
+
+    tensor_free(out);
+    tensor_free(b);
+    tensor_free(a);
+}
+
+MU_TEST(test_tensor_concat_3d_dim1) {
+    i64 shape_a[] = {2, 2, 2};
+    i64 shape_b[] = {2, 1, 2};
+    Tensor *a = make_tensor(INT32, 3, shape_a);
+    Tensor *b = make_tensor(INT32, 3, shape_b);
+    i32 *pa = (i32 *)a->storage->data_ptr;
+    i32 *pb = (i32 *)b->storage->data_ptr;
+    for (i32 i = 0; i < 8; i++) pa[i] = i;
+    for (i32 i = 0; i < 4; i++) pb[i] = 8 + i;
+
+    const Tensor *inputs[] = {a, b};
+    Tensor *out = NULL;
+    mu_assert_int_eq(TENSOR_OK, tensor_concat(&out, inputs, 2, 1));
+    mu_check(out != NULL);
+    mu_assert_int_eq(3, (int)out->ndim);
+    mu_assert_int_eq(2, (int)out->shape[0]);
+    mu_assert_int_eq(3, (int)out->shape[1]);
+    mu_assert_int_eq(2, (int)out->shape[2]);
+    mu_assert_int_eq(12, (int)out->numel);
+    mu_assert_int_eq(6, (int)out->stride[0]);
+    mu_assert_int_eq(2, (int)out->stride[1]);
+    mu_assert_int_eq(1, (int)out->stride[2]);
+
+    i32 *dst = (i32 *)out->storage->data_ptr;
+    i32 expected[] = {0, 1, 2, 3, 8, 9, 4, 5, 6, 7, 10, 11};
+    for (i32 i = 0; i < 12; i++) {
+        mu_assert_int_eq(expected[i], dst[i]);
+    }
+
+    tensor_free(out);
+    tensor_free(b);
+    tensor_free(a);
+}
+
+MU_TEST(test_tensor_concat_negative_dim) {
+    i64 shape_a[] = {2, 3};
+    i64 shape_b[] = {2, 2};
+    Tensor *a = make_tensor(INT32, 2, shape_a);
+    Tensor *b = make_tensor(INT32, 2, shape_b);
+    i32 *pa = (i32 *)a->storage->data_ptr;
+    i32 *pb = (i32 *)b->storage->data_ptr;
+    for (i32 i = 0; i < 6; i++) pa[i] = i;
+    for (i32 i = 0; i < 4; i++) pb[i] = 6 + i;
+
+    const Tensor *inputs[] = {a, b};
+    Tensor *out = NULL;
+    mu_assert_int_eq(TENSOR_OK, tensor_concat(&out, inputs, 2, -1));
+    mu_check(out != NULL);
+    mu_assert_int_eq(2, (int)out->shape[0]);
+    mu_assert_int_eq(5, (int)out->shape[1]);
+
+    i32 *dst = (i32 *)out->storage->data_ptr;
+    i32 expected[] = {0, 1, 2, 6, 7, 3, 4, 5, 8, 9};
+    for (i32 i = 0; i < 10; i++) {
+        mu_assert_int_eq(expected[i], dst[i]);
+    }
+
+    tensor_free(out);
+    tensor_free(b);
+    tensor_free(a);
+}
+
+MU_TEST(test_tensor_concat_non_contiguous) {
+    i64 shape_a[] = {2, 3};
+    i64 shape_b[] = {3, 2};
+    Tensor *a = make_tensor(INT32, 2, shape_a);
+    Tensor *b = make_tensor(INT32, 2, shape_b);
+    i32 *pa = (i32 *)a->storage->data_ptr;
+    i32 *pb = (i32 *)b->storage->data_ptr;
+    for (i32 i = 0; i < 6; i++) pa[i] = i;
+    for (i32 i = 0; i < 6; i++) pb[i] = 10 + i;
+
+    Tensor *ta = make_transpose(a, 0, 1);
+    mu_check(ta != NULL);
+    mu_check(!ta->is_contiguous);
+    mu_assert_int_eq(2, a->storage->ref_count);
+
+    const Tensor *inputs[] = {ta, b};
+    Tensor *out = NULL;
+    mu_assert_int_eq(TENSOR_OK, tensor_concat(&out, inputs, 2, 0));
+    mu_check(out != NULL);
+    mu_assert_int_eq(6, (int)out->shape[0]);
+    mu_assert_int_eq(2, (int)out->shape[1]);
+    mu_assert_int_eq(12, (int)out->numel);
+    mu_check(out->is_contiguous);
+
+    i32 *dst = (i32 *)out->storage->data_ptr;
+    i32 expected[] = {0, 3, 1, 4, 2, 5, 10, 11, 12, 13, 14, 15};
+    for (i32 i = 0; i < 12; i++) {
+        mu_assert_int_eq(expected[i], dst[i]);
+    }
+
+    tensor_free(out);
+    mu_assert_int_eq(2, a->storage->ref_count);
+    tensor_free(ta);
+    mu_assert_int_eq(1, a->storage->ref_count);
+    tensor_free(b);
+    tensor_free(a);
+}
+
+MU_TEST(test_tensor_concat_invalid) {
+    i64 shape_a[] = {2, 3};
+    i64 shape_b[] = {2, 4};
+    i64 shape_c[] = {2, 3, 1};
+    Tensor *a = make_tensor(INT32, 2, shape_a);
+    Tensor *b = make_tensor(INT32, 2, shape_b);
+    Tensor *c = make_tensor(INT32, 3, shape_c);
+    Tensor *d = make_tensor(FLOAT32, 2, shape_a);
+
+    const Tensor *inputs_ab[] = {a, b};
+    const Tensor *inputs_ac[] = {a, c};
+    const Tensor *inputs_ad[] = {a, d};
+    const Tensor *inputs_null[] = {a, NULL};
+
+    Tensor *bad = a;
+    mu_assert_int_eq(TENSOR_ERR_NULL_PTR, tensor_concat(NULL, inputs_ab, 2, 0));
+    mu_assert_int_eq(TENSOR_ERR_NULL_PTR, tensor_concat(&bad, NULL, 2, 0));
+    mu_check(bad == NULL);
+
+    mu_assert_int_eq(TENSOR_ERR_NULL_PTR, tensor_concat(&bad, inputs_ab, 0, 0));
+    mu_check(bad == NULL);
+    mu_assert_int_eq(TENSOR_ERR_NULL_PTR, tensor_concat(&bad, inputs_ab, -1, 0));
+    mu_check(bad == NULL);
+    mu_assert_int_eq(TENSOR_ERR_NULL_PTR, tensor_concat(&bad, inputs_null, 2, 0));
+    mu_check(bad == NULL);
+
+    mu_assert_int_eq(TENSOR_ERR_INVALID_DIM, tensor_concat(&bad, inputs_ab, 2, 2));
+    mu_check(bad == NULL);
+    mu_assert_int_eq(TENSOR_ERR_INVALID_DIM, tensor_concat(&bad, inputs_ab, 2, -3));
+    mu_check(bad == NULL);
+
+    mu_assert_int_eq(TENSOR_ERR_SHAPE_MISMATCH, tensor_concat(&bad, inputs_ab, 2, 0));
+    mu_check(bad == NULL);
+    mu_assert_int_eq(TENSOR_ERR_SHAPE_MISMATCH, tensor_concat(&bad, inputs_ac, 2, 0));
+    mu_check(bad == NULL);
+    mu_assert_int_eq(TENSOR_ERR_DTYPE_MISMATCH, tensor_concat(&bad, inputs_ad, 2, 0));
+    mu_check(bad == NULL);
+
+    mu_assert_int_eq(1, a->storage->ref_count);
+    mu_assert_int_eq(1, b->storage->ref_count);
+    mu_assert_int_eq(1, c->storage->ref_count);
+    mu_assert_int_eq(1, d->storage->ref_count);
+
+    tensor_free(d);
+    tensor_free(c);
+    tensor_free(b);
+    tensor_free(a);
+}
+
 MU_TEST_SUITE(test_suite) {
     MU_RUN_TEST(test_tensor_contiguous_already_contiguous);
     MU_RUN_TEST(test_tensor_contiguous_from_transpose_2d);
@@ -415,6 +638,12 @@ MU_TEST_SUITE(test_suite) {
     MU_RUN_TEST(test_tensor_transpose_singleton_contiguous);
     MU_RUN_TEST(test_tensor_transpose_same_dim);
     MU_RUN_TEST(test_tensor_transpose_invalid);
+    MU_RUN_TEST(test_tensor_concat_2d_dim0);
+    MU_RUN_TEST(test_tensor_concat_2d_dim1);
+    MU_RUN_TEST(test_tensor_concat_3d_dim1);
+    MU_RUN_TEST(test_tensor_concat_negative_dim);
+    MU_RUN_TEST(test_tensor_concat_non_contiguous);
+    MU_RUN_TEST(test_tensor_concat_invalid);
 }
 
 int main(void) {
