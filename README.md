@@ -45,10 +45,11 @@ make
 
 This produces `src/libtensor.a` and `src/libtensor.so`.
 
-To compile an example, run:
+To build and run the examples, run:
 
 ```sh
-make -C examples run
+make -C examples run      # tensor demo
+make -C examples run-nn   # neural network demo
 ```
 
 Or compile your own program against the library:
@@ -91,7 +92,8 @@ int main(void) {
 }
 ```
 
-See `examples/main.c` for a complete runnable demo.
+See `examples/tensor.c` for a complete tensor demo and `examples/nn.c` for a
+neural network module demo (`Linear -> ReLU -> Softmax`).
 
 ## Error Handling
 
