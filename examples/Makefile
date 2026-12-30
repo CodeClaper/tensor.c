@@ -2,7 +2,8 @@
 #
 # Usage:
 #   make          # build every example
-#   make run      # build and run main
+#   make run      # build and run tensor
+#   make run-nn   # build and run nn
 #   make clean    # remove binaries and dependency files
 
 CC       ?= cc
@@ -19,7 +20,7 @@ SRCS    := $(wildcard *.c)
 BINS    := $(SRCS:.c=)
 DEPS    := $(SRCS:.c=.d)
 
-.PHONY: all run clean lib
+.PHONY: all run run-nn clean lib
 
 all: $(BINS)
 
@@ -29,8 +30,11 @@ lib:
 $(BINS): %: %.c | lib
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -MMD -MP $< $(LIB) $(LDLIBS) -o $@
 
-run: main
-	./main
+run: tensor
+	./tensor
+
+run-nn: nn
+	./nn
 
 clean:
 	$(RM) $(BINS) $(DEPS)

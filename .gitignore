@@ -89,9 +89,10 @@ tests/minunit/test_*
 !tests/minunit/test_*.h
 
 # Example binaries (compiled from examples/*.c)
-examples/*
-!examples/*.c
-!examples/Makefile
+examples/main
+examples/nn_main
+examples/tensor
+examples/nn
 
 __pycache__/
 *.py[cod]
