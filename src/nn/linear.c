@@ -1,15 +1,53 @@
-#include "nn.h"
-#include "nn_utils.h"
 #include <stddef.h>
+#include <stdlib.h>
 #include <string.h>
+#include "module.h"
+#include "nn_utils.h"
 
+typedef struct Linear {
+    Tensor *weight;
+    Tensor *bias;
+} Linear;
+
+static TensorStatus linear_init(Linear *linear, Module *module, i64 in_features, i64 out_features, Device device);
 static TensorStatus linear_forward_impl(Module *self, Tensor **out, Tensor *input);
 static void linear_destroy_impl(Module *self);
+static void linear_factory_destroy_impl(Module *self);
+static Module linear_create(const ModuleArgs args);
+static TensorStatus linear_forward_cpu(Tensor *weight, Tensor *bias, Tensor *input, Tensor **out);
 
-static const ModuleOps linear_module_ops = {
+const ModuleOps linear_module_ops = {
+    linear_create,
     linear_forward_impl,
     linear_destroy_impl
 };
+
+const ModuleOps linear_factory_module_ops = {
+    linear_create,
+    linear_forward_impl,
+    linear_factory_destroy_impl
+};
+
+static Module linear_create(const ModuleArgs args) {
+    Module module = {0};
+    module.type = MODULE_LINEAR;
+
+    Linear *linear = (Linear *)calloc(1, sizeof(Linear));
+    if (!linear) return module;
+
+    if (linear_init(linear, &module,
+                    args.linear.in_features,
+                    args.linear.out_features,
+                    args.linear.device) != TENSOR_OK) {
+        free(linear);
+        Module empty = {0};
+        empty.type = MODULE_LINEAR;
+        return empty;
+    }
+
+    module.ops = &linear_factory_module_ops;
+    return module;
+}
 
 static TensorStatus linear_forward_cpu(Tensor *weight, Tensor *bias,
                                        Tensor *input, Tensor **out) {
@@ -55,7 +93,7 @@ static TensorStatus linear_forward_cpu(Tensor *weight, Tensor *bias,
     return TENSOR_OK;
 }
 
-TensorStatus linear_forward(Linear *linear, Tensor **out, Tensor *input) {
+static TensorStatus linear_forward(Linear *linear, Tensor **out, Tensor *input) {
     if (!out) return TENSOR_ERR_NULL_PTR;
     *out = NULL;
     if (!linear || !linear->weight || !input || !input->storage) return TENSOR_ERR_NULL_PTR;
@@ -125,7 +163,7 @@ cleanup:
     return nn_from_cpu(out, result, input->device);
 }
 
-void linear_destroy(Linear *linear) {
+static void linear_destroy(Linear *linear) {
     if (!linear) return;
     if (linear->weight) {
         tensor_free(linear->weight);
@@ -137,12 +175,12 @@ void linear_destroy(Linear *linear) {
     }
 }
 
-TensorStatus linear_init(Linear *linear, Module *module,
+static TensorStatus linear_init(Linear *linear, Module *module,
                          i64 in_features, i64 out_features, Device device) {
     if (!linear || !module) return TENSOR_ERR_NULL_PTR;
     memset(linear, 0, sizeof(*linear));
-    module->ops = NULL;
-    module->impl = NULL;
+    memset(module, 0, sizeof(*module));
+    module->type = MODULE_LINEAR;
 
     if (in_features <= 0 || out_features <= 0) return TENSOR_ERR_INVALID_DIM;
     if (!nn_is_supported_device(device)) return TENSOR_ERR_UNSUPPORTED;
@@ -172,4 +210,10 @@ static TensorStatus linear_forward_impl(Module *self, Tensor **out, Tensor *inpu
 
 static void linear_destroy_impl(Module *self) {
     linear_destroy((Linear *)self->impl);
+}
+
+static void linear_factory_destroy_impl(Module *self) {
+    Linear *linear = (Linear *)self->impl;
+    linear_destroy(linear);
+    free(linear);
 }

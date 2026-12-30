@@ -1,16 +1,49 @@
-#include "nn.h"
+#include "module.h"
 #include "nn_utils.h"
 #include <math.h>
 #include <stddef.h>
+#include <stdlib.h>
 #include <string.h>
+
+typedef struct Softmax {
+    i32 dim;
+} Softmax;
 
 static TensorStatus softmax_forward_impl(Module *self, Tensor **out, Tensor *input);
 static void softmax_destroy_impl(Module *self);
+static void softmax_factory_destroy_impl(Module *self);
+static Module softmax_create(const ModuleArgs args);
+static TensorStatus softmax_init(Softmax *softmax, Module *module, i32 dim);
 
-static const ModuleOps softmax_module_ops = {
+const ModuleOps softmax_module_ops = {
+    softmax_create,
     softmax_forward_impl,
     softmax_destroy_impl
 };
+
+const ModuleOps softmax_factory_module_ops = {
+    softmax_create,
+    softmax_forward_impl,
+    softmax_factory_destroy_impl
+};
+
+static Module softmax_create(const ModuleArgs args) {
+    Module module = {0};
+    module.type = MODULE_SOFTMAX;
+
+    Softmax *softmax = (Softmax *)calloc(1, sizeof(Softmax));
+    if (!softmax) return module;
+
+    if (softmax_init(softmax, &module, args.softmax.dim) != TENSOR_OK) {
+        free(softmax);
+        Module empty = {0};
+        empty.type = MODULE_SOFTMAX;
+        return empty;
+    }
+
+    module.ops = &softmax_factory_module_ops;
+    return module;
+}
 
 static TensorStatus softmax_forward_cpu(Tensor *input, i64 axis, Tensor **out) {
     Tensor *result = NULL;
@@ -62,7 +95,7 @@ static TensorStatus softmax_forward_cpu(Tensor *input, i64 axis, Tensor **out) {
     return TENSOR_OK;
 }
 
-TensorStatus softmax_forward(Softmax *softmax, Tensor **out, Tensor *input) {
+static TensorStatus softmax_forward(Softmax *softmax, Tensor **out, Tensor *input) {
     if (!out) return TENSOR_ERR_NULL_PTR;
     *out = NULL;
     if (!softmax || !input || !input->storage) return TENSOR_ERR_NULL_PTR;
@@ -92,15 +125,18 @@ TensorStatus softmax_forward(Softmax *softmax, Tensor **out, Tensor *input) {
     return nn_from_cpu(out, result, input->device);
 }
 
-TensorStatus softmax_init(Softmax *softmax, Module *module, i32 dim) {
+static TensorStatus softmax_init(Softmax *softmax, Module *module, i32 dim) {
     if (!softmax || !module) return TENSOR_ERR_NULL_PTR;
+    memset(softmax, 0, sizeof(*softmax));
+    memset(module, 0, sizeof(*module));
+    module->type = MODULE_SOFTMAX;
     softmax->dim = dim;
     module->ops = &softmax_module_ops;
     module->impl = softmax;
     return TENSOR_OK;
 }
 
-void softmax_destroy(Softmax *softmax) {
+static void softmax_destroy(Softmax *softmax) {
     if (!softmax) return;
     softmax->dim = -1;
 }
@@ -111,4 +147,10 @@ static TensorStatus softmax_forward_impl(Module *self, Tensor **out, Tensor *inp
 
 static void softmax_destroy_impl(Module *self) {
     softmax_destroy((Softmax *)self->impl);
+}
+
+static void softmax_factory_destroy_impl(Module *self) {
+    Softmax *softmax = (Softmax *)self->impl;
+    softmax_destroy(softmax);
+    free(softmax);
 }

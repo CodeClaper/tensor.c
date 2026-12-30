@@ -1,17 +1,22 @@
-#include "nn.h"
+#include "module.h"
 
-TensorStatus module_forward(Module *module, Tensor **out, Tensor *input) {
-    if (!out) return TENSOR_ERR_NULL_PTR;
-    *out = NULL;
-    if (!module || !module->ops || !module->ops->forward) return TENSOR_ERR_NULL_PTR;
-    return module->ops->forward(module, out, input);
+static const ModuleOps *module_ops_for_type(ModuleType type) {
+    switch (type) {
+        case MODULE_LINEAR:  return &linear_module_ops;
+        case MODULE_SOFTMAX: return &softmax_module_ops;
+        case MODULE_CONV2D:  return &conv2d_module_ops;
+        case MODULE_RELU:    return &relu_module_ops;
+        case MODULE_SIGMOID: return &sigmoid_module_ops;
+        default:             return NULL;
+    }
 }
 
-void module_destroy(Module *module) {
-    if (!module) return;
-    if (module->ops && module->ops->destroy) {
-        module->ops->destroy(module);
-    }
-    module->ops = NULL;
-    module->impl = NULL;
+Module module_create(ModuleType type, const ModuleArgs args) {
+    Module module = {0};
+    module.type = type;
+
+    const ModuleOps *ops = module_ops_for_type(type);
+    if (!ops || !ops->init) return module;
+
+    return ops->init(args);
 }

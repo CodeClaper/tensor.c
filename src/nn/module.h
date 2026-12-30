@@ -3,27 +3,50 @@
 
 #include "../tensor.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 typedef struct Module Module;
 
+typedef enum ModuleType {
+    MODULE_LINEAR,
+    MODULE_SOFTMAX,
+    MODULE_CONV1D,
+    MODULE_CONV2D,
+    MODULE_RELU,
+    MODULE_SIGMOID,
+} ModuleType;
+
+typedef struct LinearArgs { i64 in_features, out_features; Device device; } LinearArgs;
+typedef struct ConvArgs { i64 in_c, out_c, kh, kw, sh, sw, ph, pw; Device device; } ConvArgs;
+typedef struct SoftmaxArgs { i32 dim; } SoftmaxArgs;
+
+typedef union ModuleArgs {
+    LinearArgs linear;
+    SoftmaxArgs softmax;
+    ConvArgs conv;
+} ModuleArgs;
+
 typedef struct ModuleOps {
+    Module (*init)(const ModuleArgs args);
     TensorStatus (*forward)(Module *self, Tensor **out, Tensor *input);
     void (*destroy)(Module *self);
 } ModuleOps;
 
 struct Module {
+    ModuleType type;
     const ModuleOps *ops;
     void *impl;
 };
 
-TensorStatus module_forward(Module *module, Tensor **out, Tensor *input);
-void module_destroy(Module *module);
+Module module_create(ModuleType type, const ModuleArgs args);
 
-#ifdef __cplusplus
-}
-#endif
+extern const ModuleOps linear_module_ops;
+extern const ModuleOps linear_factory_module_ops;
+extern const ModuleOps conv2d_module_ops;
+extern const ModuleOps conv2d_factory_module_ops;
+extern const ModuleOps relu_module_ops;
+extern const ModuleOps relu_factory_module_ops;
+extern const ModuleOps sigmoid_module_ops;
+extern const ModuleOps sigmoid_factory_module_ops;
+extern const ModuleOps softmax_module_ops;
+extern const ModuleOps softmax_factory_module_ops;
 
 #endif
