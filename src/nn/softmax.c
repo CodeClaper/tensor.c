@@ -11,8 +11,7 @@ typedef struct Softmax {
 
 static TensorStatus softmax_forward_impl(Module *self, Tensor **out, Tensor *input);
 static void softmax_destroy_impl(Module *self);
-static void softmax_factory_destroy_impl(Module *self);
-static Module softmax_create(const ModuleArgs args);
+static Module *softmax_create(const ModuleArgs args);
 static TensorStatus softmax_init(Softmax *softmax, Module *module, i32 dim);
 
 const ModuleOps softmax_module_ops = {
@@ -21,27 +20,23 @@ const ModuleOps softmax_module_ops = {
     softmax_destroy_impl
 };
 
-const ModuleOps softmax_factory_module_ops = {
-    softmax_create,
-    softmax_forward_impl,
-    softmax_factory_destroy_impl
-};
-
-static Module softmax_create(const ModuleArgs args) {
-    Module module = {0};
-    module.type = MODULE_SOFTMAX;
+static Module *softmax_create(const ModuleArgs args) {
+    Module *module = (Module *)calloc(1, sizeof(Module));
+    if (!module) return NULL;
+    module->type = MODULE_SOFTMAX;
 
     Softmax *softmax = (Softmax *)calloc(1, sizeof(Softmax));
-    if (!softmax) return module;
-
-    if (softmax_init(softmax, &module, args.softmax.dim) != TENSOR_OK) {
-        free(softmax);
-        Module empty = {0};
-        empty.type = MODULE_SOFTMAX;
-        return empty;
+    if (!softmax) {
+        free(module);
+        return NULL;
     }
 
-    module.ops = &softmax_factory_module_ops;
+    if (softmax_init(softmax, module, args.softmax.dim) != TENSOR_OK) {
+        free(softmax);
+        free(module);
+        return NULL;
+    }
+
     return module;
 }
 
@@ -146,11 +141,12 @@ static TensorStatus softmax_forward_impl(Module *self, Tensor **out, Tensor *inp
 }
 
 static void softmax_destroy_impl(Module *self) {
-    softmax_destroy((Softmax *)self->impl);
-}
-
-static void softmax_factory_destroy_impl(Module *self) {
-    Softmax *softmax = (Softmax *)self->impl;
-    softmax_destroy(softmax);
-    free(softmax);
+    if (!self) return;
+    if (self->impl) {
+        Softmax *softmax = (Softmax *)self->impl;
+        softmax_destroy(softmax);
+        free(softmax);
+        self->impl = NULL;
+    }
+    free(self);
 }

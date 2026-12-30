@@ -12,8 +12,7 @@ typedef struct Linear {
 static TensorStatus linear_init(Linear *linear, Module *module, i64 in_features, i64 out_features, Device device);
 static TensorStatus linear_forward_impl(Module *self, Tensor **out, Tensor *input);
 static void linear_destroy_impl(Module *self);
-static void linear_factory_destroy_impl(Module *self);
-static Module linear_create(const ModuleArgs args);
+static Module *linear_create(const ModuleArgs args);
 static TensorStatus linear_forward_cpu(Tensor *weight, Tensor *bias, Tensor *input, Tensor **out);
 
 const ModuleOps linear_module_ops = {
@@ -22,30 +21,26 @@ const ModuleOps linear_module_ops = {
     linear_destroy_impl
 };
 
-const ModuleOps linear_factory_module_ops = {
-    linear_create,
-    linear_forward_impl,
-    linear_factory_destroy_impl
-};
-
-static Module linear_create(const ModuleArgs args) {
-    Module module = {0};
-    module.type = MODULE_LINEAR;
+static Module *linear_create(const ModuleArgs args) {
+    Module *module = (Module *)calloc(1, sizeof(Module));
+    if (!module) return NULL;
+    module->type = MODULE_LINEAR;
 
     Linear *linear = (Linear *)calloc(1, sizeof(Linear));
-    if (!linear) return module;
+    if (!linear) {
+        free(module);
+        return NULL;
+    }
 
-    if (linear_init(linear, &module,
+    if (linear_init(linear, module,
                     args.linear.in_features,
                     args.linear.out_features,
                     args.linear.device) != TENSOR_OK) {
         free(linear);
-        Module empty = {0};
-        empty.type = MODULE_LINEAR;
-        return empty;
+        free(module);
+        return NULL;
     }
 
-    module.ops = &linear_factory_module_ops;
     return module;
 }
 
@@ -209,11 +204,12 @@ static TensorStatus linear_forward_impl(Module *self, Tensor **out, Tensor *inpu
 }
 
 static void linear_destroy_impl(Module *self) {
-    linear_destroy((Linear *)self->impl);
-}
-
-static void linear_factory_destroy_impl(Module *self) {
-    Linear *linear = (Linear *)self->impl;
-    linear_destroy(linear);
-    free(linear);
+    if (!self) return;
+    if (self->impl) {
+        Linear *linear = (Linear *)self->impl;
+        linear_destroy(linear);
+        free(linear);
+        self->impl = NULL;
+    }
+    free(self);
 }

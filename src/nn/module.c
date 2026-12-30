@@ -11,12 +11,8 @@ static const ModuleOps *module_ops_for_type(ModuleType type) {
     }
 }
 
-Module module_create(ModuleType type, const ModuleArgs args) {
-    Module module = {0};
-    module.type = type;
-
+Module *module_create(ModuleType type, const ModuleArgs args) {
     const ModuleOps *ops = module_ops_for_type(type);
-    if (!ops || !ops->init) return module;
-
+    if (!ops || !ops->init) return NULL;
     return ops->init(args);
 }

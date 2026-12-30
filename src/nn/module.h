@@ -25,7 +25,7 @@ typedef union ModuleArgs {
 } ModuleArgs;
 
 typedef struct ModuleOps {
-    Module (*init)(const ModuleArgs args);
+    Module *(*init)(const ModuleArgs args);
     TensorStatus (*forward)(Module *self, Tensor **out, Tensor *input);
     void (*destroy)(Module *self);
 } ModuleOps;
@@ -36,17 +36,12 @@ struct Module {
     void *impl;
 };
 
-Module module_create(ModuleType type, const ModuleArgs args);
+Module *module_create(ModuleType type, const ModuleArgs args);
 
 extern const ModuleOps linear_module_ops;
-extern const ModuleOps linear_factory_module_ops;
 extern const ModuleOps conv2d_module_ops;
-extern const ModuleOps conv2d_factory_module_ops;
 extern const ModuleOps relu_module_ops;
-extern const ModuleOps relu_factory_module_ops;
 extern const ModuleOps sigmoid_module_ops;
-extern const ModuleOps sigmoid_factory_module_ops;
 extern const ModuleOps softmax_module_ops;
-extern const ModuleOps softmax_factory_module_ops;
 
 #endif

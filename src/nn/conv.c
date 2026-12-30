@@ -21,8 +21,7 @@ static TensorStatus conv2d_init(Conv2D *conv, Module *module,
                                  Device device);
 static TensorStatus conv2d_forward_impl(Module *self, Tensor **out, Tensor *input);
 static void conv2d_destroy_impl(Module *self);
-static void conv2d_factory_destroy_impl(Module *self);
-static Module conv2d_create(const ModuleArgs args);
+static Module *conv2d_create(const ModuleArgs args);
 
 const ModuleOps conv2d_module_ops = {
     conv2d_create,
@@ -30,32 +29,28 @@ const ModuleOps conv2d_module_ops = {
     conv2d_destroy_impl
 };
 
-const ModuleOps conv2d_factory_module_ops = {
-    conv2d_create,
-    conv2d_forward_impl,
-    conv2d_factory_destroy_impl
-};
-
-static Module conv2d_create(const ModuleArgs args) {
-    Module module = {0};
-    module.type = MODULE_CONV2D;
+static Module *conv2d_create(const ModuleArgs args) {
+    Module *module = (Module *)calloc(1, sizeof(Module));
+    if (!module) return NULL;
+    module->type = MODULE_CONV2D;
 
     Conv2D *conv = (Conv2D *)calloc(1, sizeof(Conv2D));
-    if (!conv) return module;
+    if (!conv) {
+        free(module);
+        return NULL;
+    }
 
-    if (conv2d_init(conv, &module,
+    if (conv2d_init(conv, module,
                     args.conv.in_c, args.conv.out_c,
                     args.conv.kh, args.conv.kw,
                     args.conv.sh, args.conv.sw,
                     args.conv.ph, args.conv.pw,
                     args.conv.device) != TENSOR_OK) {
         free(conv);
-        Module empty = {0};
-        empty.type = MODULE_CONV2D;
-        return empty;
+        free(module);
+        return NULL;
     }
 
-    module.ops = &conv2d_factory_module_ops;
     return module;
 }
 
@@ -285,11 +280,12 @@ static TensorStatus conv2d_forward_impl(Module *self, Tensor **out, Tensor *inpu
 }
 
 static void conv2d_destroy_impl(Module *self) {
-    conv2d_destroy((Conv2D *)self->impl);
-}
-
-static void conv2d_factory_destroy_impl(Module *self) {
-    Conv2D *conv = (Conv2D *)self->impl;
-    conv2d_destroy(conv);
-    free(conv);
+    if (!self) return;
+    if (self->impl) {
+        Conv2D *conv = (Conv2D *)self->impl;
+        conv2d_destroy(conv);
+        free(conv);
+        self->impl = NULL;
+    }
+    free(self);
 }

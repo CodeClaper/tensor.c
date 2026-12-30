@@ -18,21 +18,13 @@ static TensorStatus relu_forward_impl(Module *self, Tensor **out, Tensor *input)
 static void relu_destroy_impl(Module *self);
 static TensorStatus sigmoid_forward_impl(Module *self, Tensor **out, Tensor *input);
 static void sigmoid_destroy_impl(Module *self);
-static void relu_factory_destroy_impl(Module *self);
-static void sigmoid_factory_destroy_impl(Module *self);
-static Module relu_create(const ModuleArgs args);
-static Module sigmoid_create(const ModuleArgs args);
+static Module *relu_create(const ModuleArgs args);
+static Module *sigmoid_create(const ModuleArgs args);
 
 const ModuleOps relu_module_ops = {
     relu_create,
     relu_forward_impl,
     relu_destroy_impl
-};
-
-const ModuleOps relu_factory_module_ops = {
-    relu_create,
-    relu_forward_impl,
-    relu_factory_destroy_impl
 };
 
 const ModuleOps sigmoid_module_ops = {
@@ -41,47 +33,45 @@ const ModuleOps sigmoid_module_ops = {
     sigmoid_destroy_impl
 };
 
-const ModuleOps sigmoid_factory_module_ops = {
-    sigmoid_create,
-    sigmoid_forward_impl,
-    sigmoid_factory_destroy_impl
-};
-
-static Module relu_create(const ModuleArgs args) {
+static Module *relu_create(const ModuleArgs args) {
     (void)args;
-    Module module = {0};
-    module.type = MODULE_RELU;
+    Module *module = (Module *)calloc(1, sizeof(Module));
+    if (!module) return NULL;
+    module->type = MODULE_RELU;
 
     ReLU *relu = (ReLU *)calloc(1, sizeof(ReLU));
-    if (!relu) return module;
-
-    if (relu_init(relu, &module) != TENSOR_OK) {
-        free(relu);
-        Module empty = {0};
-        empty.type = MODULE_RELU;
-        return empty;
+    if (!relu) {
+        free(module);
+        return NULL;
     }
 
-    module.ops = &relu_factory_module_ops;
+    if (relu_init(relu, module) != TENSOR_OK) {
+        free(relu);
+        free(module);
+        return NULL;
+    }
+
     return module;
 }
 
-static Module sigmoid_create(const ModuleArgs args) {
+static Module *sigmoid_create(const ModuleArgs args) {
     (void)args;
-    Module module = {0};
-    module.type = MODULE_SIGMOID;
+    Module *module = (Module *)calloc(1, sizeof(Module));
+    if (!module) return NULL;
+    module->type = MODULE_SIGMOID;
 
     Sigmoid *sigmoid = (Sigmoid *)calloc(1, sizeof(Sigmoid));
-    if (!sigmoid) return module;
-
-    if (sigmoid_init(sigmoid, &module) != TENSOR_OK) {
-        free(sigmoid);
-        Module empty = {0};
-        empty.type = MODULE_SIGMOID;
-        return empty;
+    if (!sigmoid) {
+        free(module);
+        return NULL;
     }
 
-    module.ops = &sigmoid_factory_module_ops;
+    if (sigmoid_init(sigmoid, module) != TENSOR_OK) {
+        free(sigmoid);
+        free(module);
+        return NULL;
+    }
+
     return module;
 }
 
@@ -190,7 +180,14 @@ static TensorStatus relu_forward_impl(Module *self, Tensor **out, Tensor *input)
 }
 
 static void relu_destroy_impl(Module *self) {
-    relu_destroy((ReLU *)self->impl);
+    if (!self) return;
+    if (self->impl) {
+        ReLU *relu = (ReLU *)self->impl;
+        relu_destroy(relu);
+        free(relu);
+        self->impl = NULL;
+    }
+    free(self);
 }
 
 static TensorStatus sigmoid_forward_impl(Module *self, Tensor **out, Tensor *input) {
@@ -198,17 +195,12 @@ static TensorStatus sigmoid_forward_impl(Module *self, Tensor **out, Tensor *inp
 }
 
 static void sigmoid_destroy_impl(Module *self) {
-    sigmoid_destroy((Sigmoid *)self->impl);
-}
-
-static void relu_factory_destroy_impl(Module *self) {
-    ReLU *relu = (ReLU *)self->impl;
-    relu_destroy(relu);
-    free(relu);
-}
-
-static void sigmoid_factory_destroy_impl(Module *self) {
-    Sigmoid *sigmoid = (Sigmoid *)self->impl;
-    sigmoid_destroy(sigmoid);
-    free(sigmoid);
+    if (!self) return;
+    if (self->impl) {
+        Sigmoid *sigmoid = (Sigmoid *)self->impl;
+        sigmoid_destroy(sigmoid);
+        free(sigmoid);
+        self->impl = NULL;
+    }
+    free(self);
 }
