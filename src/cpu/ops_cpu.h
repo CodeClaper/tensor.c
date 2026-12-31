@@ -7,5 +7,7 @@ TensorStatus tensor_binary_cpu_op(Tensor **out, Tensor *a, Tensor *b, TensorOpKi
 TensorStatus tensor_unary_op(Tensor **out, Tensor *a, TensorOpKind op);
 TensorStatus tensor_reduce_cpu_op(Tensor *result, Tensor *a, i64 axis, TensorOpKind op);
 TensorStatus tensor_matmat_cpu_op(Tensor *result, Tensor *a, Tensor *b);
+TensorStatus tensor_addmm_cpu_op(Tensor *result, Tensor *a, Tensor *b, Tensor *c,
+                                 double beta, double alpha);
 
 #endif

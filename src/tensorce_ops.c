@@ -207,3 +207,73 @@ TensorStatus tensor_matmat(Tensor **out, Tensor *a, Tensor *b) {
     *out = result;
     return TENSOR_OK;
 }
+
+
+TensorStatus tensor_addmm(Tensor **out, Tensor *a, Tensor *b, Tensor *c, double beta, double alpha) {
+    if (!out) return TENSOR_ERR_NULL_PTR;
+    *out = NULL;
+    if (!a || !b || !c || !a->storage || !b->storage || !c->storage) {
+        return TENSOR_ERR_NULL_PTR;
+    }
+
+    if (a->dtype != b->dtype || a->dtype != c->dtype) return TENSOR_ERR_DTYPE_MISMATCH;
+    if (a->device.type != b->device.type || a->device.index != b->device.index ||
+        a->device.type != c->device.type || a->device.index != c->device.index) {
+        return TENSOR_ERR_DEVICE_MISMATCH;
+    }
+    if (a->ndim != 2 || b->ndim != 2 || c->ndim != 2) return TENSOR_ERR_SHAPE_MISMATCH;
+    if (a->shape[1] != b->shape[0]) return TENSOR_ERR_SHAPE_MISMATCH;
+    if (c->shape[0] != a->shape[0] || c->shape[1] != b->shape[1]) {
+        return TENSOR_ERR_SHAPE_MISMATCH;
+    }
+
+    size_t ele_size = dtype_size(a->dtype);
+    if (ele_size == 0 || a->dtype == BOOL) return TENSOR_ERR_UNSUPPORTED;
+
+    bool a_contiguous = false;
+    bool b_contiguous = false;
+    bool c_contiguous = false;
+    TensorStatus status = tensor_is_contiguous(a, &a_contiguous);
+    if (status != TENSOR_OK) return status;
+    status = tensor_is_contiguous(b, &b_contiguous);
+    if (status != TENSOR_OK) return status;
+    status = tensor_is_contiguous(c, &c_contiguous);
+    if (status != TENSOR_OK) return status;
+    if (!a_contiguous || !b_contiguous || !c_contiguous) {
+        return TENSOR_ERR_NOT_CONTIGUOUS;
+    }
+
+    if (a->numel > 0 && !a->storage->data_ptr) return TENSOR_ERR_NULL_PTR;
+    if (b->numel > 0 && !b->storage->data_ptr) return TENSOR_ERR_NULL_PTR;
+    if (c->numel > 0 && !c->storage->data_ptr) return TENSOR_ERR_NULL_PTR;
+
+    i64 out_shape[2] = {a->shape[0], b->shape[1]};
+    Tensor *result = NULL;
+    status = tensor_create(&result, a->dtype, 2, out_shape, a->device.type);
+    if (status != TENSOR_OK) return status;
+
+    if (result->numel == 0) {
+        *out = result;
+        return TENSOR_OK;
+    }
+
+    switch (a->device.type) {
+        case CPU:
+            status = tensor_addmm_cpu_op(result, a, b, c, beta, alpha);
+            break;
+        case CUDA:
+            status = tensor_addmm_gpu_op(result, a, b, c, beta, alpha);
+            break;
+        default:
+            status = TENSOR_ERR_UNSUPPORTED;
+            break;
+    }
+
+    if (status != TENSOR_OK) {
+        tensor_free(result);
+        return status;
+    }
+
+    *out = result;
+    return TENSOR_OK;
+}
