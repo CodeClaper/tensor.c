@@ -4,6 +4,7 @@
 #include "module.h"
 #include "nn_utils.h"
 #include "../tensor.h"
+#include "../tensor_core.h"
 #include "../tensor_view.h"
 
 typedef struct Linear {
@@ -14,7 +15,7 @@ typedef struct Linear {
 static Module *linear_init_impl(const ModuleArgs args);
 static TensorStatus linear_forward_impl(Module *self, Tensor **out, Tensor *input);
 static void linear_destroy_impl(Module *self);
-static TensorStatus linear_forward_cpu(Tensor *weight, Tensor *bias, Tensor *input, Tensor **out);
+static TensorStatus linear_forward_device(Tensor *weight, Tensor *bias, Tensor *input, Tensor **out);
 
 const ModuleOps linear_module_ops = {
     linear_init_impl,
@@ -22,31 +23,30 @@ const ModuleOps linear_module_ops = {
     linear_destroy_impl
 };
 
-static TensorStatus linear_forward_cpu(Tensor *weight, Tensor *bias,
-                                       Tensor *input, Tensor **out) {
+static TensorStatus linear_forward_device(Tensor *weight, Tensor *bias, Tensor *input, Tensor **out) {
     i64 in_features = input->shape[input->ndim - 1];
     i64 out_features = weight->shape[0];
     i64 out_shape[TENSOR_MAX_DIM] = {0};
-    for (i64 d = 0; d < input->ndim; ++d) 
+    for (i64 d = 0; d < input->ndim; ++d)
         out_shape[d] = input->shape[d];
     out_shape[input->ndim - 1] = out_features;
 
     if (input->numel == 0) {
         Tensor *empty = NULL;
-        TensorStatus status = tensor_create(&empty, input->dtype, input->ndim, out_shape, CPU);
+        TensorStatus status = tensor_create(&empty, input->dtype, input->ndim, out_shape, input->device.type);
         if (status != TENSOR_OK) return status;
         *out = empty;
         return TENSOR_OK;
     }
 
     TensorStatus status = TENSOR_OK;
-    Tensor *input_2d = NULL;
-    Tensor *weight_t = NULL;
-    Tensor *weight_mat = NULL;
-    Tensor *bias_mat = NULL;
-    Tensor *mm = NULL;
-    Tensor *result = NULL;
-    bool weight_mat_owned = false;
+    Tensor *input_2d      = NULL;
+    Tensor *weight_t      = NULL;
+    Tensor *weight_tc     = NULL;
+    Tensor *bias_expanded = NULL;
+    Tensor *bias_mat      = NULL;
+    Tensor *mm            = NULL;
+    Tensor *result        = NULL;
 
     i64 rows = (i64)(input->numel / (size_t)in_features);
     i64 input_shape[2] = {rows, in_features};
@@ -56,25 +56,34 @@ static TensorStatus linear_forward_cpu(Tensor *weight, Tensor *bias,
     if (status != TENSOR_OK) goto cleanup;
     status = tensor_transpose(&weight_t, weight, 0, 1);
     if (status != TENSOR_OK) goto cleanup;
-    status = tensor_contiguous(&weight_mat, weight_t);
-    if (status != TENSOR_OK) goto cleanup;
-    weight_mat_owned = weight_mat != weight_t;
-    status = tensor_create(&bias_mat, input->dtype, 2, bias_shape, CPU);
+    status = tensor_contiguous(&weight_tc, weight_t);
     if (status != TENSOR_OK) goto cleanup;
 
-    size_t elem_size = dtype_size(input->dtype);
-    size_t row_bytes = (size_t)out_features * elem_size;
-    char *bias_out = (char *)bias_mat->storage->data_ptr;
     if (bias) {
-        const char *bias_in = (const char *)bias->storage->data_ptr + bias->offset * elem_size;
-        for (i64 row = 0; row < rows; ++row) {
-            memcpy(bias_out + (size_t)row * row_bytes, bias_in, row_bytes);
+        status = tensor_expand(&bias_expanded, bias, 2, bias_shape);
+        if (status != TENSOR_OK) goto cleanup;
+        status = tensor_contiguous(&bias_mat, bias_expanded);
+        if (status != TENSOR_OK) goto cleanup;
+        if (bias_mat == bias_expanded) {
+            bias_expanded = NULL;
+        } else {
+            tensor_free(bias_expanded);
+            bias_expanded = NULL;
         }
     } else {
-        memset(bias_out, 0, (size_t)bias_mat->numel * elem_size);
+        Tensor *bias_cpu = NULL;
+        status = tensor_create_zeros(&bias_cpu, input->dtype, 2, bias_shape, CPU);
+        if (status != TENSOR_OK) goto cleanup;
+        if (nn_device_equal(input->device, bias_cpu->device)) {
+            bias_mat = bias_cpu;
+        } else {
+            status = tensor_to_device(&bias_mat, bias_cpu, input->device);
+            tensor_free(bias_cpu);
+            if (status != TENSOR_OK) goto cleanup;
+        }
     }
 
-    status = tensor_addmm(&mm, input_2d, weight_mat, bias_mat, 1.0, 1.0);
+    status = tensor_addmm(&mm, input_2d, weight_tc, bias_mat, 1.0, 1.0);
     if (status != TENSOR_OK) goto cleanup;
 
     if (input->ndim == 2) {
@@ -87,8 +96,9 @@ static TensorStatus linear_forward_cpu(Tensor *weight, Tensor *bias,
 
 cleanup:
     if (mm) tensor_free(mm);
+    if (bias_expanded) tensor_free(bias_expanded);
     if (bias_mat) tensor_free(bias_mat);
-    if (weight_mat && weight_mat_owned) tensor_free(weight_mat);
+    if (weight_tc && weight_tc != weight_t) tensor_free(weight_tc);
     if (weight_t) tensor_free(weight_t);
     if (input_2d) tensor_free(input_2d);
     if (status != TENSOR_OK) {
@@ -138,32 +148,12 @@ static TensorStatus linear_forward(Linear *linear, Tensor **out, Tensor *input) 
         if (!contiguous) return TENSOR_ERR_NOT_CONTIGUOUS;
     }
 
-    bool input_owned = false;
-    bool weight_owned = false;
-    bool bias_owned = false;
-    Tensor *input_cpu = NULL;
-    Tensor *weight_cpu = NULL;
-    Tensor *bias_cpu = NULL;
     Tensor *result = NULL;
-
-    status = nn_to_cpu(input, &input_cpu, &input_owned);
-    if (status != TENSOR_OK) goto cleanup;
-    status = nn_to_cpu(linear->weight, &weight_cpu, &weight_owned);
-    if (status != TENSOR_OK) goto cleanup;
-    if (linear->bias) {
-        status = nn_to_cpu(linear->bias, &bias_cpu, &bias_owned);
-        if (status != TENSOR_OK) goto cleanup;
-    }
-
-    status = linear_forward_cpu(weight_cpu, bias_cpu, input_cpu, &result);
-
-cleanup:
-    if (bias_owned) tensor_free(bias_cpu);
-    if (weight_owned) tensor_free(weight_cpu);
-    if (input_owned) tensor_free(input_cpu);
+    status = linear_forward_device(linear->weight, linear->bias, input, &result);
     if (status != TENSOR_OK) return status;
 
-    return nn_from_cpu(out, result, input->device);
+    *out = result;
+    return TENSOR_OK;
 }
 
 static void linear_destroy(Linear *linear) {
