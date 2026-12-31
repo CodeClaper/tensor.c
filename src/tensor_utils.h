@@ -23,20 +23,21 @@ static inline const char *dtype_name(DType dtype) {
 /* Get TensorOpKind name. */
 static inline const char *op_kind_name(TensorOpKind op_kind) {
     switch (op_kind) {
-        case TENSOR_OP_ADD:  return "add";
-        case TENSOR_OP_SUB:  return "sub";
-        case TENSOR_OP_MUL:  return "mul";
-        case TENSOR_OP_DIV:  return "div";
+        case TENSOR_OP_ADD:     return "add";
+        case TENSOR_OP_SUB:     return "sub";
+        case TENSOR_OP_MUL:     return "mul";
+        case TENSOR_OP_DIV:     return "div";
         case TENSOR_OP_MAXIMUM: return "maximum";
         case TENSOR_OP_MINIMUM: return "minimum";
-        case TENSOR_OP_NEG:  return "neg";
-        case TENSOR_OP_EXP:  return "exp";
-        case TENSOR_OP_SQRT: return "sqrt";
-        case TENSOR_OP_SIN:  return "sin";
-        case TENSOR_OP_COS:  return "cos";
-        case TENSOR_OP_SUM:  return "sum";
-        case TENSOR_OP_MEAN: return "mean";
-        default:             return "unknown";
+        case TENSOR_OP_NEG:     return "neg";
+        case TENSOR_OP_EXP:     return "exp";
+        case TENSOR_OP_SQRT:    return "sqrt";
+        case TENSOR_OP_SIN:     return "sin";
+        case TENSOR_OP_COS:     return "cos";
+        case TENSOR_OP_SUM:     return "sum";
+        case TENSOR_OP_MEAN:    return "mean";
+        case TENSOR_OP_MATMAT:  return "matmat";
+        default:                return "unknown";
     }
 }
 

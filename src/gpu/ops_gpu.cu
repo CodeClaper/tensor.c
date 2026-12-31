@@ -288,6 +288,59 @@ __global__ void reduce_int_kernel(const T *a, T *out,
     out[n] = (T)acc;
 }
 
+__global__ void matmat_float32_kernel(const float *a, const float *b, float *out,
+                                      size_t M, size_t K, size_t N) {
+    size_t idx = (size_t)blockIdx.x * blockDim.x + threadIdx.x;
+    if (idx >= M * N) return;
+    size_t m = idx / N;
+    size_t n = idx % N;
+    float acc = 0.0f;
+    for (size_t k = 0; k < K; ++k) {
+        acc += a[m * K + k] * b[k * N + n];
+    }
+    out[idx] = acc;
+}
+
+__global__ void matmat_f16_kernel(const u16 *a, const u16 *b, u16 *out,
+                                  size_t M, size_t K, size_t N) {
+    size_t idx = (size_t)blockIdx.x * blockDim.x + threadIdx.x;
+    if (idx >= M * N) return;
+    size_t m = idx / N;
+    size_t n = idx % N;
+    float acc = 0.0f;
+    for (size_t k = 0; k < K; ++k) {
+        acc += gpu_f16_to_float(a[m * K + k]) * gpu_f16_to_float(b[k * N + n]);
+    }
+    out[idx] = gpu_float_to_f16(acc);
+}
+
+__global__ void matmat_bf16_kernel(const u16 *a, const u16 *b, u16 *out,
+                                   size_t M, size_t K, size_t N) {
+    size_t idx = (size_t)blockIdx.x * blockDim.x + threadIdx.x;
+    if (idx >= M * N) return;
+    size_t m = idx / N;
+    size_t n = idx % N;
+    float acc = 0.0f;
+    for (size_t k = 0; k < K; ++k) {
+        acc += gpu_bf16_to_float(a[m * K + k]) * gpu_bf16_to_float(b[k * N + n]);
+    }
+    out[idx] = gpu_float_to_bf16(acc);
+}
+
+template <typename T>
+__global__ void matmat_int_kernel(const T *a, const T *b, T *out,
+                                  size_t M, size_t K, size_t N) {
+    size_t idx = (size_t)blockIdx.x * blockDim.x + threadIdx.x;
+    if (idx >= M * N) return;
+    size_t m = idx / N;
+    size_t n = idx % N;
+    i64 acc = 0;
+    for (size_t k = 0; k < K; ++k) {
+        acc += (i64)a[m * K + k] * (i64)b[k * N + n];
+    }
+    out[idx] = (T)acc;
+}
+
 #ifdef __cplusplus
 extern "C"
 #endif
@@ -515,6 +568,76 @@ TensorStatus tensor_reduce_gpu_op(Tensor *result, Tensor *a, i64 axis, TensorOpK
         case INT8:
             reduce_int_kernel<i8><<<(unsigned int)blocks, (unsigned int)threads>>>(
                 (const i8 *)a_data, (i8 *)out_data, n, reduce, inner, op);
+            break;
+        default:
+            return TENSOR_ERR_UNSUPPORTED;
+    }
+
+    cudaError_t err = cudaGetLastError();
+    if (err != cudaSuccess) {
+        return err == cudaErrorMemoryAllocation ? TENSOR_ERR_OUT_OF_MEMORY : TENSOR_ERR_UNSUPPORTED;
+    }
+    return TENSOR_OK;
+}
+
+
+#ifdef __cplusplus
+extern "C"
+#endif
+TensorStatus tensor_matmat_gpu_op(Tensor *result, Tensor *a, Tensor *b) {
+    if (!result || !a || !b || !result->storage || !a->storage || !b->storage) {
+        return TENSOR_ERR_NULL_PTR;
+    }
+    if (a->device.type != CUDA || b->device.type != CUDA || result->device.type != CUDA) {
+        return TENSOR_ERR_UNSUPPORTED;
+    }
+    if (a->ndim != 2 || b->ndim != 2 || result->ndim != 2) return TENSOR_ERR_SHAPE_MISMATCH;
+
+    size_t ele_size = dtype_size(a->dtype);
+    if (ele_size == 0) return TENSOR_ERR_UNSUPPORTED;
+
+    if (result->numel > 0 &&
+        (!result->storage->data_ptr || !a->storage->data_ptr || !b->storage->data_ptr)) {
+        return TENSOR_ERR_NULL_PTR;
+    }
+    if (result->numel == 0) return TENSOR_OK;
+
+    size_t M = (size_t)a->shape[0];
+    size_t K = (size_t)a->shape[1];
+    size_t N = (size_t)b->shape[1];
+
+    const char *a_data = (const char *)a->storage->data_ptr + a->offset * ele_size;
+    const char *b_data = (const char *)b->storage->data_ptr + b->offset * ele_size;
+    char *out_data = (char *)result->storage->data_ptr + result->offset * ele_size;
+
+    const size_t n = result->numel;
+    const size_t threads = 256;
+    const size_t blocks = (n + threads - 1) / threads;
+
+    switch (a->dtype) {
+        case FLOAT32:
+            matmat_float32_kernel<<<(unsigned int)blocks, (unsigned int)threads>>>(
+                (const float *)a_data, (const float *)b_data, (float *)out_data, M, K, N);
+            break;
+        case FLOAT16:
+            matmat_f16_kernel<<<(unsigned int)blocks, (unsigned int)threads>>>(
+                (const u16 *)a_data, (const u16 *)b_data, (u16 *)out_data, M, K, N);
+            break;
+        case BFLOAT16:
+            matmat_bf16_kernel<<<(unsigned int)blocks, (unsigned int)threads>>>(
+                (const u16 *)a_data, (const u16 *)b_data, (u16 *)out_data, M, K, N);
+            break;
+        case INT64:
+            matmat_int_kernel<i64><<<(unsigned int)blocks, (unsigned int)threads>>>(
+                (const i64 *)a_data, (const i64 *)b_data, (i64 *)out_data, M, K, N);
+            break;
+        case INT32:
+            matmat_int_kernel<i32><<<(unsigned int)blocks, (unsigned int)threads>>>(
+                (const i32 *)a_data, (const i32 *)b_data, (i32 *)out_data, M, K, N);
+            break;
+        case INT8:
+            matmat_int_kernel<i8><<<(unsigned int)blocks, (unsigned int)threads>>>(
+                (const i8 *)a_data, (const i8 *)b_data, (i8 *)out_data, M, K, N);
             break;
         default:
             return TENSOR_ERR_UNSUPPORTED;

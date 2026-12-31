@@ -50,6 +50,7 @@ typedef enum {
     TENSOR_OP_SQRT,
     TENSOR_OP_SIN,
     TENSOR_OP_COS,
+    TENSOR_OP_MATMAT,
 } TensorOpKind;
 
 typedef enum DeviceType {

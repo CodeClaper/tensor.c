@@ -16,5 +16,6 @@ TensorStatus tensor_exp(Tensor **out, Tensor *a);
 TensorStatus tensor_sqrt(Tensor **out, Tensor *a);
 TensorStatus tensor_sin(Tensor **out, Tensor *a);
 TensorStatus tensor_cos(Tensor **out, Tensor *a);
+TensorStatus tensor_matmat(Tensor **out, Tensor *a, Tensor *b);
 
 #endif
