@@ -717,3 +717,44 @@ TensorStatus tensor_reduce_cpu_op(Tensor *result, Tensor *a, i64 axis, TensorOpK
 
     return TENSOR_OK;
 }
+
+TensorStatus tensor_strided_copy_cpu_op(Tensor *src, Tensor *dst) {
+    if (!src || !dst || !src->storage || !dst->storage) return TENSOR_ERR_NULL_PTR;
+    if (src->device.type != CPU || dst->device.type != CPU) return TENSOR_ERR_UNSUPPORTED;
+    if (src->device.index != dst->device.index) return TENSOR_ERR_DEVICE_MISMATCH;
+    if (src->dtype != dst->dtype) return TENSOR_ERR_DTYPE_MISMATCH;
+    if (src->ndim < 0 || src->ndim > TENSOR_MAX_DIM) return TENSOR_ERR_INVALID_DIM;
+
+    if (src->ndim != dst->ndim) return TENSOR_ERR_SHAPE_MISMATCH;
+    for (i64 d = 0; d < src->ndim; ++d) {
+        if (src->shape[d] != dst->shape[d]) return TENSOR_ERR_SHAPE_MISMATCH;
+    }
+    if (src->numel != dst->numel) return TENSOR_ERR_SHAPE_MISMATCH;
+
+    size_t ele_size = dtype_size(src->dtype);
+    if (ele_size == 0) return TENSOR_ERR_UNSUPPORTED;
+    if (src->numel == 0) return TENSOR_OK;
+    if (!src->storage->data_ptr || !dst->storage->data_ptr) return TENSOR_ERR_NULL_PTR;
+
+    const char *src_data = (const char *)src->storage->data_ptr + src->offset * ele_size;
+    char *dst_data = (char *)dst->storage->data_ptr + dst->offset * ele_size;
+
+    i64 indices[TENSOR_MAX_DIM] = {0};
+    for (size_t i = 0; i < src->numel; ++i) {
+        size_t src_offset = 0;
+        size_t dst_offset = 0;
+        for (i64 d = 0; d < src->ndim; ++d) {
+            src_offset += (size_t)indices[d] * (size_t)src->stride[d];
+            dst_offset += (size_t)indices[d] * (size_t)dst->stride[d];
+        }
+        memcpy(dst_data + dst_offset * ele_size,
+               src_data + src_offset * ele_size, ele_size);
+
+        for (i64 d = src->ndim - 1; d >= 0; --d) {
+            indices[d]++;
+            if (indices[d] < src->shape[d]) break;
+            indices[d] = 0;
+        }
+    }
+    return TENSOR_OK;
+}
