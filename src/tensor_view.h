@@ -6,6 +6,7 @@
 TensorStatus tensor_contiguous(Tensor **out, Tensor *tensor);
 TensorStatus tensor_reshape(Tensor **out, Tensor *tensor, i64 new_ndim, i64 *new_shape);
 TensorStatus tensor_view(Tensor **out, Tensor *tensor, i64 new_ndim, i64 *new_shape);
+TensorStatus tensor_expand(Tensor **out, Tensor *tensor, i64 new_ndim, i64 *new_shape);
 TensorStatus tensor_transpose(Tensor **out, Tensor *tensor, i64 dim0, i64 dim1);
 TensorStatus tensor_permute(Tensor **out, Tensor *tensor, i64 ndim);
 TensorStatus tensor_squeeze(Tensor **out, Tensor *tensor, i64 dim);

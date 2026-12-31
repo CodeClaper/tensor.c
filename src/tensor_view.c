@@ -125,6 +125,74 @@ TensorStatus tensor_view(Tensor **out, Tensor *tensor, i64 new_ndim, i64 *new_sh
     return TENSOR_OK;
 }
 
+
+TensorStatus tensor_expand(Tensor **out, Tensor *tensor, i64 new_ndim, i64 *new_shape) {
+    if (!out) return TENSOR_ERR_NULL_PTR;
+    *out = NULL;
+    if (!tensor || !tensor->storage) return TENSOR_ERR_NULL_PTR;
+    if (new_ndim <= 0 || new_ndim > TENSOR_MAX_DIM) return TENSOR_ERR_INVALID_DIM;
+    if (new_ndim < tensor->ndim) return TENSOR_ERR_INVALID_DIM;
+    if (!new_shape) return TENSOR_ERR_NULL_PTR;
+
+    i64 resolved_shape[TENSOR_MAX_DIM] = {0};
+    i64 resolved_stride[TENSOR_MAX_DIM] = {0};
+    i64 offset = new_ndim - tensor->ndim;
+    size_t numel = 1;
+
+    for (i64 i = 0; i < new_ndim; i++) {
+        i64 dim = new_shape[i];
+        if (dim == -1) {
+            if (i < offset) return TENSOR_ERR_INVALID_DIM;
+            dim = tensor->shape[i - offset];
+        }
+        if (dim <= 0) return TENSOR_ERR_INVALID_DIM;
+        if (numel > SIZE_MAX / (size_t)dim) return TENSOR_ERR_INVALID_DIM;
+        numel *= (size_t)dim;
+        resolved_shape[i] = dim;
+
+        if (i < offset) {
+            resolved_stride[i] = 0;
+            continue;
+        }
+
+        i64 src_dim = i - offset;
+        if (dim == tensor->shape[src_dim]) {
+            resolved_stride[i] = tensor->stride[src_dim];
+        } else if (tensor->shape[src_dim] == 1) {
+            resolved_stride[i] = 0;
+        } else {
+            return TENSOR_ERR_SHAPE_MISMATCH;
+        }
+    }
+
+    Tensor *view = (Tensor *) malloc(sizeof(Tensor));
+    if (!view) return TENSOR_ERR_OUT_OF_MEMORY;
+    memcpy(view, tensor, sizeof(Tensor));
+
+    view->is_view = true;
+    view->ndim = new_ndim;
+    view->numel = numel;
+    view->grad = NULL;
+    view->grad_fn = NULL;
+    view->storage->ref_count++;
+
+    for (i64 i = 0; i < new_ndim; i++) {
+        view->shape[i] = resolved_shape[i];
+        view->stride[i] = resolved_stride[i];
+    }
+
+    bool contiguous = false;
+    TensorStatus status = tensor_is_contiguous(view, &contiguous);
+    if (status != TENSOR_OK) {
+        tensor_free(view);
+        return status;
+    }
+    view->is_contiguous = contiguous;
+
+    *out = view;
+    return TENSOR_OK;
+}
+
 TensorStatus tensor_transpose(Tensor **out, Tensor *tensor, i64 dim0, i64 dim1) {
     if (!out) return TENSOR_ERR_NULL_PTR;
     *out = NULL;
