@@ -5,27 +5,18 @@
 #include "tensor_view.h"
 #include "tensor_core.h"
 #include "tensor_utils.h"
+#include "cpu/ops_cpu.h"
+#include "gpu/ops_gpu.h"
 
-static TensorStatus copy_strided_to_contiguous(Tensor *src, Tensor *dst, size_t ele_size) {
-    if (src->numel == 0 || ele_size == 0) return TENSOR_OK;
-
-    char *dst_base = (char *)dst->storage->data_ptr;
-    i64 indices[TENSOR_MAX_DIM] = {0};
-
-    for (size_t i = 0; i < src->numel; i++) {
-        void *src_ptr = NULL;
-        TensorStatus status = tensor_get_ptr(src, indices, &src_ptr);
-        if (status != TENSOR_OK) return status;
-
-        memcpy(dst_base + i * ele_size, src_ptr, ele_size);
-
-        for (i64 d = src->ndim - 1; d >= 0; d--) {
-            indices[d]++;
-            if (indices[d] < src->shape[d]) break;
-            indices[d] = 0;
-        }
+static TensorStatus copy_strided_to_contiguous(Tensor *src, Tensor *dst) {
+    switch (src->device.type) {
+        case CPU:
+            return tensor_strided_copy_cpu_op(src, dst);
+        case CUDA:
+            return tensor_strided_copy_gpu_op(src, dst);
+        default:
+            return TENSOR_ERR_UNSUPPORTED;
     }
-    return TENSOR_OK;
 }
 
 TensorStatus tensor_contiguous(Tensor **out, Tensor *tensor) {
@@ -44,6 +35,8 @@ TensorStatus tensor_contiguous(Tensor **out, Tensor *tensor) {
     Tensor *view = NULL;
     status = tensor_create(&view, tensor->dtype, tensor->ndim, tensor->shape, tensor->device.type);
     if (status != TENSOR_OK) return status;
+    view->device.index = tensor->device.index;
+    view->storage->device.index = tensor->device.index;
 
     size_t ele_size = dtype_size(tensor->dtype);
     if (ele_size == 0) {
@@ -51,7 +44,7 @@ TensorStatus tensor_contiguous(Tensor **out, Tensor *tensor) {
         return TENSOR_ERR_UNSUPPORTED;
     }
 
-    status = copy_strided_to_contiguous(tensor, view, ele_size);
+    status = copy_strided_to_contiguous(tensor, view);
     if (status != TENSOR_OK) {
         tensor_free(view);
         return status;
