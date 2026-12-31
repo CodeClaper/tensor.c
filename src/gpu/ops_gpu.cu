@@ -596,18 +596,21 @@ TensorStatus tensor_matmat_gpu_op(Tensor *result, Tensor *a, Tensor *b) {
     size_t ele_size = dtype_size(a->dtype);
     if (ele_size == 0) return TENSOR_ERR_UNSUPPORTED;
 
-    if (result->numel > 0 &&
-        (!result->storage->data_ptr || !a->storage->data_ptr || !b->storage->data_ptr)) {
-        return TENSOR_ERR_NULL_PTR;
-    }
+    if (result->numel > 0 && !result->storage->data_ptr) return TENSOR_ERR_NULL_PTR;
+    if (a->numel > 0 && !a->storage->data_ptr) return TENSOR_ERR_NULL_PTR;
+    if (b->numel > 0 && !b->storage->data_ptr) return TENSOR_ERR_NULL_PTR;
     if (result->numel == 0) return TENSOR_OK;
 
     size_t M = (size_t)a->shape[0];
     size_t K = (size_t)a->shape[1];
     size_t N = (size_t)b->shape[1];
 
-    const char *a_data = (const char *)a->storage->data_ptr + a->offset * ele_size;
-    const char *b_data = (const char *)b->storage->data_ptr + b->offset * ele_size;
+    const char *a_data = a->storage->data_ptr
+        ? (const char *)a->storage->data_ptr + a->offset * ele_size
+        : nullptr;
+    const char *b_data = b->storage->data_ptr
+        ? (const char *)b->storage->data_ptr + b->offset * ele_size
+        : nullptr;
     char *out_data = (char *)result->storage->data_ptr + result->offset * ele_size;
 
     const size_t n = result->numel;
