@@ -71,16 +71,8 @@ static TensorStatus linear_forward_device(Tensor *weight, Tensor *bias, Tensor *
             bias_expanded = NULL;
         }
     } else {
-        Tensor *bias_cpu = NULL;
-        status = tensor_create_zeros(&bias_cpu, input->dtype, 2, bias_shape, CPU);
+        status = tensor_create_zeros(&bias_mat, input->dtype, 2, bias_shape, input->device.type);
         if (status != TENSOR_OK) goto cleanup;
-        if (nn_device_equal(input->device, bias_cpu->device)) {
-            bias_mat = bias_cpu;
-        } else {
-            status = tensor_to_device(&bias_mat, bias_cpu, input->device);
-            tensor_free(bias_cpu);
-            if (status != TENSOR_OK) goto cleanup;
-        }
     }
 
     status = tensor_addmm(&mm, input_2d, weight_tc, bias_mat, 1.0, 1.0);
