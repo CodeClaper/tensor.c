@@ -27,7 +27,8 @@ static TensorStatus linear_forward_cpu(Tensor *weight, Tensor *bias,
     i64 in_features = input->shape[input->ndim - 1];
     i64 out_features = weight->shape[0];
     i64 out_shape[TENSOR_MAX_DIM] = {0};
-    for (i64 d = 0; d < input->ndim; ++d) out_shape[d] = input->shape[d];
+    for (i64 d = 0; d < input->ndim; ++d) 
+        out_shape[d] = input->shape[d];
     out_shape[input->ndim - 1] = out_features;
 
     if (input->numel == 0) {
@@ -53,14 +54,11 @@ static TensorStatus linear_forward_cpu(Tensor *weight, Tensor *bias,
 
     status = tensor_view(&input_2d, input, 2, input_shape);
     if (status != TENSOR_OK) goto cleanup;
-
     status = tensor_transpose(&weight_t, weight, 0, 1);
     if (status != TENSOR_OK) goto cleanup;
-
     status = tensor_contiguous(&weight_mat, weight_t);
     if (status != TENSOR_OK) goto cleanup;
     weight_mat_owned = weight_mat != weight_t;
-
     status = tensor_create(&bias_mat, input->dtype, 2, bias_shape, CPU);
     if (status != TENSOR_OK) goto cleanup;
 
