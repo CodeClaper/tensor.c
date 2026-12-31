@@ -75,12 +75,8 @@ static TensorStatus linear_forward(Linear *linear, Tensor **out, Tensor *input) 
     if (!nn_is_float_dtype(input->dtype)) return TENSOR_ERR_UNSUPPORTED;
     if (linear->weight->dtype != input->dtype) return TENSOR_ERR_DTYPE_MISMATCH;
     if (linear->bias && linear->bias->dtype != input->dtype) return TENSOR_ERR_DTYPE_MISMATCH;
-    if (!nn_device_equal(linear->weight->device, input->device)) {
-        return TENSOR_ERR_DEVICE_MISMATCH;
-    }
-    if (linear->bias && !nn_device_equal(linear->bias->device, input->device)) {
-        return TENSOR_ERR_DEVICE_MISMATCH;
-    }
+    if (!nn_device_equal(linear->weight->device, input->device)) return TENSOR_ERR_DEVICE_MISMATCH;
+    if (linear->bias && !nn_device_equal(linear->bias->device, input->device)) return TENSOR_ERR_DEVICE_MISMATCH;
 
     if (input->ndim <= 0) return TENSOR_ERR_INVALID_DIM;
     if (linear->weight->ndim != 2) return TENSOR_ERR_SHAPE_MISMATCH;
