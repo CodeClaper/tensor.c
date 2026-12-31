@@ -3,46 +3,23 @@
 #include <string.h>
 #include "module.h"
 #include "nn_utils.h"
+#include "tensor.h"
 
 typedef struct Linear {
     Tensor *weight;
     Tensor *bias;
 } Linear;
 
-static TensorStatus linear_init(Linear *linear, Module *module, i64 in_features, i64 out_features, Device device);
+static Module *linear_init_impl(const ModuleArgs args);
 static TensorStatus linear_forward_impl(Module *self, Tensor **out, Tensor *input);
 static void linear_destroy_impl(Module *self);
-static Module *linear_create(const ModuleArgs args);
 static TensorStatus linear_forward_cpu(Tensor *weight, Tensor *bias, Tensor *input, Tensor **out);
 
 const ModuleOps linear_module_ops = {
-    linear_create,
+    linear_init_impl,
     linear_forward_impl,
     linear_destroy_impl
 };
-
-static Module *linear_create(const ModuleArgs args) {
-    Module *module = (Module *)calloc(1, sizeof(Module));
-    if (!module) return NULL;
-    module->type = MODULE_LINEAR;
-
-    Linear *linear = (Linear *)calloc(1, sizeof(Linear));
-    if (!linear) {
-        free(module);
-        return NULL;
-    }
-
-    if (linear_init(linear, module,
-                    args.linear.in_features,
-                    args.linear.out_features,
-                    args.linear.device) != TENSOR_OK) {
-        free(linear);
-        free(module);
-        return NULL;
-    }
-
-    return module;
-}
 
 static TensorStatus linear_forward_cpu(Tensor *weight, Tensor *bias,
                                        Tensor *input, Tensor **out) {
@@ -170,33 +147,42 @@ static void linear_destroy(Linear *linear) {
     }
 }
 
-static TensorStatus linear_init(Linear *linear, Module *module,
-                         i64 in_features, i64 out_features, Device device) {
-    if (!linear || !module) return TENSOR_ERR_NULL_PTR;
-    memset(linear, 0, sizeof(*linear));
-    memset(module, 0, sizeof(*module));
-    module->type = MODULE_LINEAR;
-
-    if (in_features <= 0 || out_features <= 0) return TENSOR_ERR_INVALID_DIM;
-    if (!nn_is_supported_device(device)) return TENSOR_ERR_UNSUPPORTED;
+static Module* linear_init_impl(const ModuleArgs args) {
+    i64 in_features = args.linear.in_features;
+    i64 out_features = args.linear.out_features;
+    Device device = args.linear.device;
+    if (in_features <= 0 || out_features <= 0) return NULL;
+    if (!nn_is_supported_device(device)) return NULL;
 
     i64 weight_shape[2] = {out_features, in_features};
     i64 bias_shape[1] = {out_features};
 
-    TensorStatus status = nn_create_constant(&linear->weight, FLOAT32, 2,
-                                             weight_shape, device, false);
-    if (status != TENSOR_OK) return status;
+    Module *module = (Module *)calloc(1, sizeof(Module));
+    if (!module) return NULL;
+    Linear *linear = (Linear *)calloc(1, sizeof(Linear));
+    if (!linear) { free(module);  return NULL; }
+    memset(linear, 0, sizeof(*linear));
+    memset(module, 0, sizeof(*module));
+    module->type = MODULE_LINEAR;
+    
+    TensorStatus status = nn_create_constant(&linear->weight, FLOAT32, 2, weight_shape, device, false);
+    if (status != TENSOR_OK)  {
+        free(linear);
+        free(module);
+        return NULL;
+    }
 
-    status = nn_create_constant(&linear->bias, FLOAT32, 1,
-                                bias_shape, device, false);
+    status = nn_create_constant(&linear->bias, FLOAT32, 1, bias_shape, device, false);
     if (status != TENSOR_OK) {
         linear_destroy(linear);
-        return status;
+        free(linear);
+        free(module);
+        return NULL;
     }
 
     module->ops = &linear_module_ops;
     module->impl = linear;
-    return TENSOR_OK;
+    return module;
 }
 
 static TensorStatus linear_forward_impl(Module *self, Tensor **out, Tensor *input) {

@@ -1,6 +1,5 @@
 #include <stddef.h>
 #include <stdlib.h>
-#include <string.h>
 #include "module.h"
 #include "nn_utils.h"
 
@@ -13,46 +12,15 @@ typedef struct Conv2D {
     i64 pad_w;
 } Conv2D;
 
-static TensorStatus conv2d_init(Conv2D *conv, Module *module,
-                                 i64 in_channels, i64 out_channels,
-                                 i64 kernel_h, i64 kernel_w,
-                                 i64 stride_h, i64 stride_w,
-                                 i64 pad_h, i64 pad_w,
-                                 Device device);
+static Module *conv2d_init_impl(const ModuleArgs args);
 static TensorStatus conv2d_forward_impl(Module *self, Tensor **out, Tensor *input);
 static void conv2d_destroy_impl(Module *self);
-static Module *conv2d_create(const ModuleArgs args);
 
 const ModuleOps conv2d_module_ops = {
-    conv2d_create,
+    conv2d_init_impl,
     conv2d_forward_impl,
     conv2d_destroy_impl
 };
-
-static Module *conv2d_create(const ModuleArgs args) {
-    Module *module = (Module *)calloc(1, sizeof(Module));
-    if (!module) return NULL;
-    module->type = MODULE_CONV2D;
-
-    Conv2D *conv = (Conv2D *)calloc(1, sizeof(Conv2D));
-    if (!conv) {
-        free(module);
-        return NULL;
-    }
-
-    if (conv2d_init(conv, module,
-                    args.conv.in_c, args.conv.out_c,
-                    args.conv.kh, args.conv.kw,
-                    args.conv.sh, args.conv.sw,
-                    args.conv.ph, args.conv.pw,
-                    args.conv.device) != TENSOR_OK) {
-        free(conv);
-        free(module);
-        return NULL;
-    }
-
-    return module;
-}
 
 static TensorStatus conv2d_forward_cpu(Conv2D *conv, Tensor *weight, Tensor *bias,
                                        Tensor *input, Tensor **out) {
@@ -233,37 +201,53 @@ static void conv2d_destroy(Conv2D *conv) {
     }
 }
 
-static TensorStatus conv2d_init(Conv2D *conv, Module *module,
-                         i64 in_channels, i64 out_channels,
-                         i64 kernel_h, i64 kernel_w,
-                         i64 stride_h, i64 stride_w,
-                         i64 pad_h, i64 pad_w,
-                         Device device) {
-    if (!conv || !module) return TENSOR_ERR_NULL_PTR;
-    memset(conv, 0, sizeof(*conv));
-    memset(module, 0, sizeof(*module));
-    module->type = MODULE_CONV2D;
+static Module *conv2d_init_impl(const ModuleArgs args) {
+    i64 in_channels = args.conv.in_c;
+    i64 out_channels = args.conv.out_c;
+    i64 kernel_h = args.conv.kh;
+    i64 kernel_w = args.conv.kw;
+    i64 stride_h = args.conv.sh;
+    i64 stride_w = args.conv.sw;
+    i64 pad_h = args.conv.ph;
+    i64 pad_w = args.conv.pw;
+    Device device = args.conv.device;
 
     if (in_channels <= 0 || out_channels <= 0 || kernel_h <= 0 || kernel_w <= 0) {
-        return TENSOR_ERR_INVALID_DIM;
+        return NULL;
     }
     if (stride_h <= 0 || stride_w <= 0 || pad_h < 0 || pad_w < 0) {
-        return TENSOR_ERR_INVALID_DIM;
+        return NULL;
     }
-    if (!nn_is_supported_device(device)) return TENSOR_ERR_UNSUPPORTED;
+    if (!nn_is_supported_device(device)) return NULL;
 
     i64 weight_shape[4] = {out_channels, in_channels, kernel_h, kernel_w};
     i64 bias_shape[1] = {out_channels};
 
+    Module *module = (Module *)calloc(1, sizeof(Module));
+    if (!module) return NULL;
+    Conv2D *conv = (Conv2D *)calloc(1, sizeof(Conv2D));
+    if (!conv) {
+        free(module);
+        return NULL;
+    }
+
+    module->type = MODULE_CONV2D;
+
     TensorStatus status = nn_create_constant(&conv->weight, FLOAT32, 4,
                                              weight_shape, device, false);
-    if (status != TENSOR_OK) return status;
+    if (status != TENSOR_OK) {
+        free(conv);
+        free(module);
+        return NULL;
+    }
 
     status = nn_create_constant(&conv->bias, FLOAT32, 1,
                                 bias_shape, device, false);
     if (status != TENSOR_OK) {
         conv2d_destroy(conv);
-        return status;
+        free(conv);
+        free(module);
+        return NULL;
     }
 
     conv->stride_h = stride_h;
@@ -272,7 +256,7 @@ static TensorStatus conv2d_init(Conv2D *conv, Module *module,
     conv->pad_w = pad_w;
     module->ops = &conv2d_module_ops;
     module->impl = conv;
-    return TENSOR_OK;
+    return module;
 }
 
 static TensorStatus conv2d_forward_impl(Module *self, Tensor **out, Tensor *input) {

@@ -1,6 +1,5 @@
 #include <stddef.h>
 #include <stdlib.h>
-#include <string.h>
 #include "module.h"
 #include "nn_utils.h"
 
@@ -8,35 +7,29 @@ typedef struct Sigmoid {
     int reserved;
 } Sigmoid;
 
-static TensorStatus sigmoid_init(Sigmoid *sigmoid, Module *module);
+static Module *sigmoid_init_impl(const ModuleArgs args);
 static TensorStatus sigmoid_forward_impl(Module *self, Tensor **out, Tensor *input);
 static void sigmoid_destroy_impl(Module *self);
-static Module *sigmoid_create(const ModuleArgs args);
 
 const ModuleOps sigmoid_module_ops = {
-    sigmoid_create,
+    sigmoid_init_impl,
     sigmoid_forward_impl,
     sigmoid_destroy_impl
 };
 
-static Module *sigmoid_create(const ModuleArgs args) {
+static Module *sigmoid_init_impl(const ModuleArgs args) {
     (void)args;
     Module *module = (Module *)calloc(1, sizeof(Module));
     if (!module) return NULL;
-    module->type = MODULE_SIGMOID;
-
     Sigmoid *sigmoid = (Sigmoid *)calloc(1, sizeof(Sigmoid));
     if (!sigmoid) {
         free(module);
         return NULL;
     }
 
-    if (sigmoid_init(sigmoid, module) != TENSOR_OK) {
-        free(sigmoid);
-        free(module);
-        return NULL;
-    }
-
+    module->type = MODULE_SIGMOID;
+    module->ops = &sigmoid_module_ops;
+    module->impl = sigmoid;
     return module;
 }
 
@@ -80,17 +73,6 @@ cleanup:
     if (status != TENSOR_OK) return status;
 
     *out = result;
-    return TENSOR_OK;
-}
-
-static TensorStatus sigmoid_init(Sigmoid *sigmoid, Module *module) {
-    if (!sigmoid || !module) return TENSOR_ERR_NULL_PTR;
-    memset(sigmoid, 0, sizeof(*sigmoid));
-    memset(module, 0, sizeof(*module));
-    module->type = MODULE_SIGMOID;
-    sigmoid->reserved = 0;
-    module->ops = &sigmoid_module_ops;
-    module->impl = sigmoid;
     return TENSOR_OK;
 }
 
