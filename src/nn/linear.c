@@ -3,7 +3,8 @@
 #include <string.h>
 #include "module.h"
 #include "nn_utils.h"
-#include "tensor.h"
+#include "../tensor.h"
+#include "../tensor_view.h"
 
 typedef struct Linear {
     Tensor *weight;
@@ -29,36 +30,72 @@ static TensorStatus linear_forward_cpu(Tensor *weight, Tensor *bias,
     for (i64 d = 0; d < input->ndim; ++d) out_shape[d] = input->shape[d];
     out_shape[input->ndim - 1] = out_features;
 
-    Tensor *result = NULL;
-    TensorStatus status = tensor_create(&result, input->dtype, input->ndim, out_shape, CPU);
-    if (status != TENSOR_OK) return status;
-    if (result->numel == 0) {
-        *out = result;
+    if (input->numel == 0) {
+        Tensor *empty = NULL;
+        TensorStatus status = tensor_create(&empty, input->dtype, input->ndim, out_shape, CPU);
+        if (status != TENSOR_OK) return status;
+        *out = empty;
         return TENSOR_OK;
     }
 
-    size_t elem_size = dtype_size(input->dtype);
-    const char *in_base = (const char *)input->storage->data_ptr + input->offset * elem_size;
-    const char *w_base = (const char *)weight->storage->data_ptr + weight->offset * elem_size;
-    const char *b_base = bias
-        ? (const char *)bias->storage->data_ptr + bias->offset * elem_size
-        : NULL;
-    char *out_base = (char *)result->storage->data_ptr;
+    TensorStatus status = TENSOR_OK;
+    Tensor *input_2d = NULL;
+    Tensor *weight_t = NULL;
+    Tensor *weight_mat = NULL;
+    Tensor *bias_mat = NULL;
+    Tensor *mm = NULL;
+    Tensor *result = NULL;
+    bool weight_mat_owned = false;
 
-    size_t rows = input->numel / (size_t)in_features;
-    for (size_t row = 0; row < rows; ++row) {
-        for (i64 o = 0; o < out_features; ++o) {
-            float sum = bias ? nn_load_float(b_base, input->dtype, (size_t)o) : 0.0f;
-            for (i64 k = 0; k < in_features; ++k) {
-                float x = nn_load_float(in_base, input->dtype,
-                                        row * (size_t)in_features + (size_t)k);
-                float w = nn_load_float(w_base, input->dtype,
-                                        (size_t)o * (size_t)in_features + (size_t)k);
-                sum += x * w;
-            }
-            nn_store_float(out_base, input->dtype,
-                           row * (size_t)out_features + (size_t)o, sum);
+    i64 rows = (i64)(input->numel / (size_t)in_features);
+    i64 input_shape[2] = {rows, in_features};
+    i64 bias_shape[2] = {rows, out_features};
+
+    status = tensor_view(&input_2d, input, 2, input_shape);
+    if (status != TENSOR_OK) goto cleanup;
+
+    status = tensor_transpose(&weight_t, weight, 0, 1);
+    if (status != TENSOR_OK) goto cleanup;
+
+    status = tensor_contiguous(&weight_mat, weight_t);
+    if (status != TENSOR_OK) goto cleanup;
+    weight_mat_owned = weight_mat != weight_t;
+
+    status = tensor_create(&bias_mat, input->dtype, 2, bias_shape, CPU);
+    if (status != TENSOR_OK) goto cleanup;
+
+    size_t elem_size = dtype_size(input->dtype);
+    size_t row_bytes = (size_t)out_features * elem_size;
+    char *bias_out = (char *)bias_mat->storage->data_ptr;
+    if (bias) {
+        const char *bias_in = (const char *)bias->storage->data_ptr + bias->offset * elem_size;
+        for (i64 row = 0; row < rows; ++row) {
+            memcpy(bias_out + (size_t)row * row_bytes, bias_in, row_bytes);
         }
+    } else {
+        memset(bias_out, 0, (size_t)bias_mat->numel * elem_size);
+    }
+
+    status = tensor_addmm(&mm, input_2d, weight_mat, bias_mat, 1.0, 1.0);
+    if (status != TENSOR_OK) goto cleanup;
+
+    if (input->ndim == 2) {
+        result = mm;
+        mm = NULL;
+    } else {
+        status = tensor_view(&result, mm, input->ndim, out_shape);
+        if (status != TENSOR_OK) goto cleanup;
+    }
+
+cleanup:
+    if (mm) tensor_free(mm);
+    if (bias_mat) tensor_free(bias_mat);
+    if (weight_mat && weight_mat_owned) tensor_free(weight_mat);
+    if (weight_t) tensor_free(weight_t);
+    if (input_2d) tensor_free(input_2d);
+    if (status != TENSOR_OK) {
+        if (result) tensor_free(result);
+        return status;
     }
 
     *out = result;
