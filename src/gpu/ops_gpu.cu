@@ -715,6 +715,114 @@ __global__ void addmm_int_kernel(const T *a, const T *b, const T *c,
 }
 
 
+struct StridedCopyInfo {
+    i64 ndim;
+    i64 shape[TENSOR_MAX_DIM];
+    i64 src_stride[TENSOR_MAX_DIM];
+    i64 dst_stride[TENSOR_MAX_DIM];
+};
+
+template <typename T>
+__global__ void strided_copy_kernel(const T *src, T *dst, size_t numel,
+                                    StridedCopyInfo info) {
+    size_t idx = (size_t)blockIdx.x * blockDim.x + threadIdx.x;
+    if (idx >= numel) return;
+
+    size_t remaining = idx;
+    size_t src_offset = 0;
+    size_t dst_offset = 0;
+    for (i64 d = info.ndim - 1; d >= 0; --d) {
+        size_t dim = (size_t)info.shape[d];
+        size_t coord = remaining % dim;
+        remaining /= dim;
+        src_offset += coord * (size_t)info.src_stride[d];
+        dst_offset += coord * (size_t)info.dst_stride[d];
+    }
+    dst[dst_offset] = src[src_offset];
+}
+
+
+#ifdef __cplusplus
+extern "C"
+#endif
+TensorStatus tensor_strided_copy_gpu_op(Tensor *src, Tensor *dst) {
+    if (!src || !dst || !src->storage || !dst->storage) return TENSOR_ERR_NULL_PTR;
+    if (src->device.type != CUDA || dst->device.type != CUDA) return TENSOR_ERR_UNSUPPORTED;
+    if (src->device.index != dst->device.index) return TENSOR_ERR_DEVICE_MISMATCH;
+    if (src->dtype != dst->dtype) return TENSOR_ERR_DTYPE_MISMATCH;
+    if (src->ndim < 0 || src->ndim > TENSOR_MAX_DIM) return TENSOR_ERR_INVALID_DIM;
+
+    if (src->ndim != dst->ndim) return TENSOR_ERR_SHAPE_MISMATCH;
+    for (i64 d = 0; d < src->ndim; ++d) {
+        if (src->shape[d] != dst->shape[d]) return TENSOR_ERR_SHAPE_MISMATCH;
+    }
+    if (src->numel != dst->numel) return TENSOR_ERR_SHAPE_MISMATCH;
+
+    size_t ele_size = dtype_size(src->dtype);
+    if (ele_size == 0) return TENSOR_ERR_UNSUPPORTED;
+    if (src->numel == 0) return TENSOR_OK;
+    if (!src->storage->data_ptr || !dst->storage->data_ptr) return TENSOR_ERR_NULL_PTR;
+
+    StridedCopyInfo info;
+    info.ndim = src->ndim;
+    for (i64 d = 0; d < TENSOR_MAX_DIM; ++d) {
+        info.shape[d] = 0;
+        info.src_stride[d] = 0;
+        info.dst_stride[d] = 0;
+    }
+    for (i64 d = 0; d < src->ndim; ++d) {
+        info.shape[d] = src->shape[d];
+        info.src_stride[d] = src->stride[d];
+        info.dst_stride[d] = dst->stride[d];
+    }
+
+    const char *src_data = (const char *)src->storage->data_ptr + src->offset * ele_size;
+    char *dst_data = (char *)dst->storage->data_ptr + dst->offset * ele_size;
+
+    const size_t n = src->numel;
+    const size_t threads = 256;
+    const size_t blocks = (n + threads - 1) / threads;
+
+    switch (src->dtype) {
+        case FLOAT32:
+            strided_copy_kernel<float><<<(unsigned int)blocks, (unsigned int)threads>>>(
+                (const float *)src_data, (float *)dst_data, n, info);
+            break;
+        case FLOAT16:
+            strided_copy_kernel<u16><<<(unsigned int)blocks, (unsigned int)threads>>>(
+                (const u16 *)src_data, (u16 *)dst_data, n, info);
+            break;
+        case BFLOAT16:
+            strided_copy_kernel<u16><<<(unsigned int)blocks, (unsigned int)threads>>>(
+                (const u16 *)src_data, (u16 *)dst_data, n, info);
+            break;
+        case INT64:
+            strided_copy_kernel<i64><<<(unsigned int)blocks, (unsigned int)threads>>>(
+                (const i64 *)src_data, (i64 *)dst_data, n, info);
+            break;
+        case INT32:
+            strided_copy_kernel<i32><<<(unsigned int)blocks, (unsigned int)threads>>>(
+                (const i32 *)src_data, (i32 *)dst_data, n, info);
+            break;
+        case INT8:
+            strided_copy_kernel<i8><<<(unsigned int)blocks, (unsigned int)threads>>>(
+                (const i8 *)src_data, (i8 *)dst_data, n, info);
+            break;
+        case BOOL:
+            strided_copy_kernel<bool><<<(unsigned int)blocks, (unsigned int)threads>>>(
+                (const bool *)src_data, (bool *)dst_data, n, info);
+            break;
+        default:
+            return TENSOR_ERR_UNSUPPORTED;
+    }
+
+    cudaError_t err = cudaGetLastError();
+    if (err != cudaSuccess) {
+        return err == cudaErrorMemoryAllocation ? TENSOR_ERR_OUT_OF_MEMORY : TENSOR_ERR_UNSUPPORTED;
+    }
+    return TENSOR_OK;
+}
+
 #ifdef __cplusplus
 extern "C"
 #endif
