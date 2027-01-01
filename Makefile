@@ -50,8 +50,8 @@ clean:
 install: lib
 	$(INSTALL) -d $(DESTDIR)$(LIBDIR) $(DESTDIR)$(INCDIR)
 	$(INSTALL) -m 644 $(SRC_DIR)/$(LIB_NAME) $(DESTDIR)$(LIBDIR)/
-	$(INSTALL) -m 644 $(SRC_DIR)/tensor.h $(SRC_DIR)/def.h $(DESTDIR)$(INCDIR)/
+	$(INSTALL) -m 644 $(SRC_DIR)/tensor.h $(SRC_DIR)/def.h $(SRC_DIR)/autograd.h $(DESTDIR)$(INCDIR)/
 
 uninstall:
 	$(RM) $(DESTDIR)$(LIBDIR)/$(LIB_NAME)
-	$(RM) $(DESTDIR)$(INCDIR)/tensor.h $(DESTDIR)$(INCDIR)/def.h
+	$(RM) $(DESTDIR)$(INCDIR)/tensor.h $(DESTDIR)$(INCDIR)/def.h $(DESTDIR)$(INCDIR)/autograd.h
