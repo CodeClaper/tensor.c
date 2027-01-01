@@ -2,6 +2,7 @@
 #include <stdlib.h>
 #include "module.h"
 #include "nn_utils.h"
+#include "../tensorce_ops.h"
 
 typedef struct LayerNorm {
     i64 normalized_ndim;
@@ -14,7 +15,7 @@ typedef struct LayerNorm {
 } LayerNorm;
 
 static Module *layer_norm_init_impl(const ModuleArgs args);
-static TensorStatus layer_norm_forward_impl(Module *self, Tensor **out, Tensor *input);
+static TensorStatus layer_norm_forward_impl(Module *self, Tensor **out, Tensor *input, ...);
 static void layer_norm_destroy_impl(Module *self);
 
 const ModuleOps layer_norm_module_ops = {
@@ -116,7 +117,7 @@ static void layer_norm_destroy(LayerNorm *layer_norm) {
     layer_norm->eps = 1e-5f;
 }
 
-static TensorStatus layer_norm_forward_impl(Module *self, Tensor **out, Tensor *input) {
+static TensorStatus layer_norm_forward_impl(Module *self, Tensor **out, Tensor *input, ...) {
     if (!self || !self->impl) return TENSOR_ERR_NULL_PTR;
     return layer_norm_forward((LayerNorm *)self->impl, out, input);
 }

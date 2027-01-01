@@ -1,14 +1,14 @@
 #include <stddef.h>
 #include <stdlib.h>
 #include "module.h"
-#include "nn_utils.h"
+#include "../tensorce_ops.h"
 
 typedef struct ReLU {
     bool inplace;
 } ReLU;
 
 static Module *relu_init_impl(const ModuleArgs args);
-static TensorStatus relu_forward_impl(Module *self, Tensor **out, Tensor *input);
+static TensorStatus relu_forward_impl(Module *self, Tensor **out, Tensor *input, ...);
 static void relu_destroy_impl(Module *self);
 
 const ModuleOps relu_module_ops = {
@@ -45,7 +45,7 @@ static void relu_destroy(ReLU *relu) {
     relu->inplace = false;
 }
 
-static TensorStatus relu_forward_impl(Module *self, Tensor **out, Tensor *input) {
+static TensorStatus relu_forward_impl(Module *self, Tensor **out, Tensor *input, ...) {
     return relu_forward((ReLU *)self->impl, out, input);
 }
 

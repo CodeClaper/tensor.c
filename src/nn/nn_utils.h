@@ -1,12 +1,11 @@
 #ifndef __NN_UTILS_H__
 #define __NN_UTILS_H__
 
-#include "../tensor.h"
-#include "../tensor_core.h"
-#include "../tensorce_ops.h"
-#include "../tensor_utils.h"
 #include <stdbool.h>
 #include <stddef.h>
+#include "../tensor.h"
+#include "../tensor_core.h"
+#include "../tensor_utils.h"
 
 static inline bool nn_is_float_dtype(DType dtype) {
     return dtype == FLOAT32 || dtype == FLOAT16 || dtype == BFLOAT16;

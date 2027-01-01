@@ -40,7 +40,7 @@ typedef union ModuleArgs {
 
 typedef struct ModuleOps {
     Module *(*init)(const ModuleArgs args);
-    TensorStatus (*forward)(Module *self, Tensor **out, Tensor *input);
+    TensorStatus (*forward)(Module *self, Tensor **out, Tensor *input, ...);
     void (*destroy)(Module *self);
 } ModuleOps;
 

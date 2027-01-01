@@ -9,7 +9,7 @@ typedef struct Sequential {
 } Sequential;
 
 static Module *sequential_init_impl(const ModuleArgs args);
-static TensorStatus sequential_forward_impl(Module *self, Tensor **out, Tensor *input);
+static TensorStatus sequential_forward_impl(Module *self, Tensor **out, Tensor *input, ...);
 static void sequential_destroy_impl(Module *self);
 
 const ModuleOps sequential_module_ops = {
@@ -97,7 +97,7 @@ static void sequential_destroy(Sequential *sequential) {
     sequential->count = 0;
 }
 
-static TensorStatus sequential_forward_impl(Module *self, Tensor **out, Tensor *input) {
+static TensorStatus sequential_forward_impl(Module *self, Tensor **out, Tensor *input, ...) {
     return sequential_forward((Sequential *)self->impl, out, input);
 }
 

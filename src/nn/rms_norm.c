@@ -2,6 +2,7 @@
 #include <stdlib.h>
 #include "module.h"
 #include "nn_utils.h"
+#include "../tensorce_ops.h"
 
 typedef struct RsmNorm {
     i64 normalized_ndim;
@@ -13,7 +14,7 @@ typedef struct RsmNorm {
 } RsmNorm;
 
 static Module *rsm_norm_init_impl(const ModuleArgs args);
-static TensorStatus rsm_norm_forward_impl(Module *self, Tensor **out, Tensor *input);
+static TensorStatus rsm_norm_forward_impl(Module *self, Tensor **out, Tensor *input, ...);
 static void rsm_norm_destroy_impl(Module *self);
 
 const ModuleOps rms_norm_module_ops = {
@@ -105,7 +106,7 @@ static void rsm_norm_destroy(RsmNorm *rsm_norm) {
     rsm_norm->eps = 1e-5f;
 }
 
-static TensorStatus rsm_norm_forward_impl(Module *self, Tensor **out, Tensor *input) {
+static TensorStatus rsm_norm_forward_impl(Module *self, Tensor **out, Tensor *input, ...) {
     if (!self || !self->impl) return TENSOR_ERR_NULL_PTR;
     return rsm_norm_forward((RsmNorm *)self->impl, out, input);
 }

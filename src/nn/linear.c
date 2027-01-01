@@ -5,6 +5,7 @@
 #include "nn_utils.h"
 #include "../tensor.h"
 #include "../tensor_core.h"
+#include "../tensorce_ops.h"
 #include "../tensor_view.h"
 
 typedef struct Linear {
@@ -13,7 +14,7 @@ typedef struct Linear {
 } Linear;
 
 static Module *linear_init_impl(const ModuleArgs args);
-static TensorStatus linear_forward_impl(Module *self, Tensor **out, Tensor *input);
+static TensorStatus linear_forward_impl(Module *self, Tensor **out, Tensor *input, ...);
 static void linear_destroy_impl(Module *self);
 static TensorStatus linear_forward_device(Tensor *weight, Tensor *bias, Tensor *input, Tensor **out);
 
@@ -198,7 +199,7 @@ static Module* linear_init_impl(const ModuleArgs args) {
     return module;
 }
 
-static TensorStatus linear_forward_impl(Module *self, Tensor **out, Tensor *input) {
+static TensorStatus linear_forward_impl(Module *self, Tensor **out, Tensor *input, ...) {
     return linear_forward((Linear *)self->impl, out, input);
 }
 

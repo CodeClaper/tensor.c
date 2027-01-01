@@ -1,7 +1,7 @@
 #include <stddef.h>
 #include <stdlib.h>
 #include "module.h"
-#include "nn_utils.h"
+#include "../tensorce_ops.h"
 
 typedef struct LeakyReLU {
     float negative_slope;
@@ -9,7 +9,7 @@ typedef struct LeakyReLU {
 } LeakyReLU;
 
 static Module *leaky_relu_init_impl(const ModuleArgs args);
-static TensorStatus leaky_relu_forward_impl(Module *self, Tensor **out, Tensor *input);
+static TensorStatus leaky_relu_forward_impl(Module *self, Tensor **out, Tensor *input, ...);
 static void leaky_relu_destroy_impl(Module *self);
 
 const ModuleOps leaky_relu_module_ops = {
@@ -48,7 +48,7 @@ static void leaky_relu_destroy(LeakyReLU *leaky_relu) {
     leaky_relu->inplace = false;
 }
 
-static TensorStatus leaky_relu_forward_impl(Module *self, Tensor **out, Tensor *input) {
+static TensorStatus leaky_relu_forward_impl(Module *self, Tensor **out, Tensor *input, ...) {
     return leaky_relu_forward((LeakyReLU *)self->impl, out, input);
 }
 

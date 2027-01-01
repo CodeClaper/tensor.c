@@ -2,13 +2,14 @@
 #include <stdlib.h>
 #include "module.h"
 #include "nn_utils.h"
+#include "../tensorce_ops.h"
 
 typedef struct Sigmoid {
     int reserved;
 } Sigmoid;
 
 static Module *sigmoid_init_impl(const ModuleArgs args);
-static TensorStatus sigmoid_forward_impl(Module *self, Tensor **out, Tensor *input);
+static TensorStatus sigmoid_forward_impl(Module *self, Tensor **out, Tensor *input, ...);
 static void sigmoid_destroy_impl(Module *self);
 
 const ModuleOps sigmoid_module_ops = {
@@ -81,7 +82,7 @@ static void sigmoid_destroy(Sigmoid *sigmoid) {
     sigmoid->reserved = 0;
 }
 
-static TensorStatus sigmoid_forward_impl(Module *self, Tensor **out, Tensor *input) {
+static TensorStatus sigmoid_forward_impl(Module *self, Tensor **out, Tensor *input, ...) {
     return sigmoid_forward((Sigmoid *)self->impl, out, input);
 }
 

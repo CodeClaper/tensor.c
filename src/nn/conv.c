@@ -13,7 +13,7 @@ typedef struct Conv2D {
 } Conv2D;
 
 static Module *conv2d_init_impl(const ModuleArgs args);
-static TensorStatus conv2d_forward_impl(Module *self, Tensor **out, Tensor *input);
+static TensorStatus conv2d_forward_impl(Module *self, Tensor **out, Tensor *input, ...);
 static void conv2d_destroy_impl(Module *self);
 
 const ModuleOps conv2d_module_ops = {
@@ -259,7 +259,7 @@ static Module *conv2d_init_impl(const ModuleArgs args) {
     return module;
 }
 
-static TensorStatus conv2d_forward_impl(Module *self, Tensor **out, Tensor *input) {
+static TensorStatus conv2d_forward_impl(Module *self, Tensor **out, Tensor *input, ...) {
     return conv2d_forward((Conv2D *)self->impl, out, input);
 }
 
