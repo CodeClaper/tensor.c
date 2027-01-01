@@ -20,6 +20,7 @@ from tensor_binding import (
 )
 
 TENSOR_ERR_NULL_PTR = 1
+TENSOR_ERR_INVALID_DIM = 3
 TENSOR_ERR_SHAPE_MISMATCH = 4
 TENSOR_ERR_DTYPE_MISMATCH = 5
 TENSOR_ERR_DEVICE_MISMATCH = 6
@@ -280,6 +281,67 @@ def test_sum_mean():
                 np.testing.assert_allclose(out_mean.to_numpy(), arr.mean(axis=dim))
             finally:
                 out_mean.free()
+    finally:
+        a.free()
+
+
+@pytest.mark.parametrize("dtype", [FLOAT32, FLOAT16], ids=["float32", "float16"])
+@pytest.mark.parametrize(
+    "shape, dim",
+    [
+        ((3,), 0),
+        ((3,), -1),
+        ((2, 3), 0),
+        ((2, 3), -1),
+        ((2, 3, 4), 0),
+        ((2, 3, 4), 1),
+        ((2, 3, 4), -1),
+    ],
+)
+def test_softmax_matches_torch(dtype, shape, dim):
+    np_dtype = np.dtype(DTYPE_TO_NP[dtype])
+    numel = int(np.prod(shape))
+    arr = np.linspace(-2.0, 3.0, numel, dtype=np.float32).reshape(shape)
+    arr = arr.astype(np_dtype)
+    a = CTensor.from_numpy(arr, dtype)
+    try:
+        out = a.softmax(dim)
+        try:
+            assert out.ndim == len(shape)
+            assert out.shape == shape
+            assert out.numel == arr.size
+            assert out.dtype == dtype
+            assert out.offset == 0
+            assert out.is_contiguous
+            assert not out.is_view
+            assert out.storage_ref_count == 1
+            assert out.storage_address != a.storage_address
+
+            torch_expected = (
+                torch.softmax(torch.from_numpy(arr.copy()), dim=dim)
+                .numpy()
+                .astype(np_dtype)
+            )
+            atol = 1e-5 if dtype == FLOAT32 else 1e-3
+            np.testing.assert_allclose(
+                out.to_numpy(), torch_expected, rtol=1e-5 if dtype == FLOAT32 else 1e-3, atol=atol
+            )
+            np.testing.assert_array_equal(a.to_numpy(), arr)
+        finally:
+            out.free()
+    finally:
+        a.free()
+
+
+def test_softmax_invalid_dim():
+    a = CTensor.ones((2, 3), FLOAT32)
+    try:
+        out = ctypes.pointer(a.ptr.contents)
+        assert lib.tensor_softmax(ctypes.byref(out), a.ptr, 2) == TENSOR_ERR_INVALID_DIM
+        assert not out
+        out = ctypes.pointer(a.ptr.contents)
+        assert lib.tensor_softmax(ctypes.byref(out), a.ptr, -3) == TENSOR_ERR_INVALID_DIM
+        assert not out
     finally:
         a.free()
 

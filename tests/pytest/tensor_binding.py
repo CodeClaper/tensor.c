@@ -145,7 +145,7 @@ for _fn in (
     ]
     _fn.restype = ctypes.c_int
 
-for _fn in (lib.tensor_sum, lib.tensor_mean):
+for _fn in (lib.tensor_sum, lib.tensor_mean, lib.tensor_softmax):
     _fn.argtypes = [
         ctypes.POINTER(ctypes.POINTER(Tensor)),
         ctypes.POINTER(Tensor),
@@ -353,6 +353,9 @@ class CTensor:
 
     def mean(self, dim):
         return self._reduce_op(lib.tensor_mean, "tensor_mean", dim)
+
+    def softmax(self, dim):
+        return self._reduce_op(lib.tensor_softmax, "tensor_softmax", dim)
 
     def print_info(self):
         status = lib.tensor_print_info(self.ptr)
