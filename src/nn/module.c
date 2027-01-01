@@ -2,12 +2,13 @@
 
 static const ModuleOps *module_ops_for_type(ModuleType type) {
     switch (type) {
-        case MODULE_LINEAR:  return &linear_module_ops;
-        case MODULE_SOFTMAX: return &softmax_module_ops;
-        case MODULE_CONV2D:  return &conv2d_module_ops;
-        case MODULE_RELU:    return &relu_module_ops;
-        case MODULE_SIGMOID: return &sigmoid_module_ops;
-        default:             return NULL;
+        case MODULE_LINEAR:     return &linear_module_ops;
+        case MODULE_SOFTMAX:    return &softmax_module_ops;
+        case MODULE_CONV2D:     return &conv2d_module_ops;
+        case MODULE_RELU:       return &relu_module_ops;
+        case MODULE_SIGMOID:    return &sigmoid_module_ops;
+        case MODULE_SEQUENTIAL: return &sequential_module_ops;
+        default:                return NULL;
     }
 }
 
