@@ -11,6 +11,7 @@ TensorStatus tensor_maximum(Tensor **out, Tensor *a, Tensor *b);
 TensorStatus tensor_minimum(Tensor **out, Tensor *a, Tensor *b);
 TensorStatus tensor_sum(Tensor **out, Tensor *a, i32 dim);
 TensorStatus tensor_mean(Tensor **out, Tensor *a, i32 dim);
+TensorStatus tensor_softmax(Tensor **out, Tensor *a, i32 dim);
 TensorStatus tensor_neg(Tensor **out, Tensor *a);
 TensorStatus tensor_exp(Tensor **out, Tensor *a);
 TensorStatus tensor_sqrt(Tensor **out, Tensor *a);

@@ -130,6 +130,58 @@ TensorStatus tensor_mean(Tensor **out, Tensor *a, i32 dim) {
     return tensor_reduce_op(out, a, dim, TENSOR_OP_MEAN);
 }
 
+TensorStatus tensor_softmax(Tensor **out, Tensor *a, i32 dim) {
+    if (!out) return TENSOR_ERR_NULL_PTR;
+    *out = NULL;
+    if (!a || !a->storage) return TENSOR_ERR_NULL_PTR;
+    if (a->dtype != FLOAT32 && a->dtype != FLOAT16 && a->dtype != BFLOAT16) {
+        return TENSOR_ERR_UNSUPPORTED;
+    }
+    if (a->ndim <= 0) return TENSOR_ERR_INVALID_DIM;
+
+    i64 axis = (i64)dim;
+    if (axis < 0) axis += a->ndim;
+    if (axis < 0 || axis >= a->ndim) return TENSOR_ERR_INVALID_DIM;
+
+    size_t ele_size = dtype_size(a->dtype);
+    if (ele_size == 0) return TENSOR_ERR_UNSUPPORTED;
+
+    bool a_contiguous = false;
+    TensorStatus status = tensor_is_contiguous(a, &a_contiguous);
+    if (status != TENSOR_OK) return status;
+    if (!a_contiguous) return TENSOR_ERR_NOT_CONTIGUOUS;
+    if (a->numel > 0 && !a->storage->data_ptr) return TENSOR_ERR_NULL_PTR;
+
+    Tensor *result = NULL;
+    status = tensor_create(&result, a->dtype, a->ndim, a->shape, a->device.type);
+    if (status != TENSOR_OK) return status;
+
+    if (result->numel == 0) {
+        *out = result;
+        return TENSOR_OK;
+    }
+
+    switch (a->device.type) {
+        case CPU:
+            status = tensor_softmax_cpu_op(result, a, axis);
+            break;
+        case CUDA:
+            status = tensor_softmax_gpu_op(result, a, axis);
+            break;
+        default:
+            status = TENSOR_ERR_UNSUPPORTED;
+            break;
+    }
+
+    if (status != TENSOR_OK) {
+        tensor_free(result);
+        return status;
+    }
+
+    *out = result;
+    return TENSOR_OK;
+}
+
 TensorStatus tensor_neg(Tensor **out, Tensor *a) {
     return tensor_unary_dispatch(out, a, TENSOR_OP_NEG);
 }

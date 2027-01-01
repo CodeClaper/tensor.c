@@ -288,6 +288,78 @@ __global__ void reduce_int_kernel(const T *a, T *out,
     out[n] = (T)acc;
 }
 
+
+__global__ void softmax_float32_kernel(const float *a, float *out,
+                                       size_t slices, size_t reduce,
+                                       size_t inner) {
+    size_t n = (size_t)blockIdx.x * blockDim.x + threadIdx.x;
+    if (n >= slices) return;
+    size_t inner_idx = n % inner;
+    size_t outer_idx = n / inner;
+    size_t base = (outer_idx * reduce) * inner + inner_idx;
+    float max_value = a[base];
+    for (size_t k = 1; k < reduce; ++k) {
+        float v = a[base + k * inner];
+        if (v > max_value) max_value = v;
+    }
+    float sum = 0.0f;
+    for (size_t k = 0; k < reduce; ++k) {
+        sum += expf(a[base + k * inner] - max_value);
+    }
+    for (size_t k = 0; k < reduce; ++k) {
+        size_t idx = base + k * inner;
+        out[idx] = expf(a[idx] - max_value) / sum;
+    }
+}
+
+__global__ void softmax_f16_kernel(const u16 *a, u16 *out,
+                                   size_t slices, size_t reduce,
+                                   size_t inner) {
+    size_t n = (size_t)blockIdx.x * blockDim.x + threadIdx.x;
+    if (n >= slices) return;
+    size_t inner_idx = n % inner;
+    size_t outer_idx = n / inner;
+    size_t base = (outer_idx * reduce) * inner + inner_idx;
+    float max_value = gpu_f16_to_float(a[base]);
+    for (size_t k = 1; k < reduce; ++k) {
+        float v = gpu_f16_to_float(a[base + k * inner]);
+        if (v > max_value) max_value = v;
+    }
+    float sum = 0.0f;
+    for (size_t k = 0; k < reduce; ++k) {
+        sum += expf(gpu_f16_to_float(a[base + k * inner]) - max_value);
+    }
+    for (size_t k = 0; k < reduce; ++k) {
+        size_t idx = base + k * inner;
+        float v = expf(gpu_f16_to_float(a[idx]) - max_value) / sum;
+        out[idx] = gpu_float_to_f16(v);
+    }
+}
+
+__global__ void softmax_bf16_kernel(const u16 *a, u16 *out,
+                                    size_t slices, size_t reduce,
+                                    size_t inner) {
+    size_t n = (size_t)blockIdx.x * blockDim.x + threadIdx.x;
+    if (n >= slices) return;
+    size_t inner_idx = n % inner;
+    size_t outer_idx = n / inner;
+    size_t base = (outer_idx * reduce) * inner + inner_idx;
+    float max_value = gpu_bf16_to_float(a[base]);
+    for (size_t k = 1; k < reduce; ++k) {
+        float v = gpu_bf16_to_float(a[base + k * inner]);
+        if (v > max_value) max_value = v;
+    }
+    float sum = 0.0f;
+    for (size_t k = 0; k < reduce; ++k) {
+        sum += expf(gpu_bf16_to_float(a[base + k * inner]) - max_value);
+    }
+    for (size_t k = 0; k < reduce; ++k) {
+        size_t idx = base + k * inner;
+        float v = expf(gpu_bf16_to_float(a[idx]) - max_value) / sum;
+        out[idx] = gpu_float_to_bf16(v);
+    }
+}
+
 __global__ void matmat_float32_kernel(const float *a, const float *b, float *out,
                                       size_t M, size_t K, size_t N) {
     size_t idx = (size_t)blockIdx.x * blockDim.x + threadIdx.x;
@@ -568,6 +640,58 @@ TensorStatus tensor_reduce_gpu_op(Tensor *result, Tensor *a, i64 axis, TensorOpK
         case INT8:
             reduce_int_kernel<i8><<<(unsigned int)blocks, (unsigned int)threads>>>(
                 (const i8 *)a_data, (i8 *)out_data, n, reduce, inner, op);
+            break;
+        default:
+            return TENSOR_ERR_UNSUPPORTED;
+    }
+
+    cudaError_t err = cudaGetLastError();
+    if (err != cudaSuccess) {
+        return err == cudaErrorMemoryAllocation ? TENSOR_ERR_OUT_OF_MEMORY : TENSOR_ERR_UNSUPPORTED;
+    }
+    return TENSOR_OK;
+}
+
+
+
+#ifdef __cplusplus
+extern "C"
+#endif
+TensorStatus tensor_softmax_gpu_op(Tensor *result, Tensor *a, i64 axis) {
+    if (!result || !a || !result->storage || !a->storage) return TENSOR_ERR_NULL_PTR;
+    if (a->device.type != CUDA || result->device.type != CUDA) return TENSOR_ERR_UNSUPPORTED;
+    if (a->ndim <= 0 || axis < 0 || axis >= a->ndim) return TENSOR_ERR_INVALID_DIM;
+
+    size_t ele_size = dtype_size(a->dtype);
+    if (ele_size == 0) return TENSOR_ERR_UNSUPPORTED;
+    if (result->numel == 0) return TENSOR_OK;
+
+    const char *a_data = (const char *)a->storage->data_ptr + a->offset * ele_size;
+    char *out_data = (char *)result->storage->data_ptr;
+
+    size_t outer = 1;
+    size_t reduce = (size_t)a->shape[axis];
+    size_t inner = 1;
+    for (i64 d = 0; d < axis; ++d) outer *= (size_t)a->shape[d];
+    for (i64 d = axis + 1; d < a->ndim; ++d) inner *= (size_t)a->shape[d];
+    if (reduce == 0) return TENSOR_OK;
+
+    const size_t n = outer * inner;
+    const size_t threads = 256;
+    const size_t blocks = (n + threads - 1) / threads;
+
+    switch (a->dtype) {
+        case FLOAT32:
+            softmax_float32_kernel<<<(unsigned int)blocks, (unsigned int)threads>>>(
+                (const float *)a_data, (float *)out_data, n, reduce, inner);
+            break;
+        case FLOAT16:
+            softmax_f16_kernel<<<(unsigned int)blocks, (unsigned int)threads>>>(
+                (const u16 *)a_data, (u16 *)out_data, n, reduce, inner);
+            break;
+        case BFLOAT16:
+            softmax_bf16_kernel<<<(unsigned int)blocks, (unsigned int)threads>>>(
+                (const u16 *)a_data, (u16 *)out_data, n, reduce, inner);
             break;
         default:
             return TENSOR_ERR_UNSUPPORTED;
