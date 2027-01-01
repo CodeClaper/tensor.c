@@ -11,6 +11,7 @@ static const ModuleOps *module_ops_for_type(ModuleType type) {
         case MODULE_SEQUENTIAL: return &sequential_module_ops;
         case MODULE_LAYER_NORM: return &layer_norm_module_ops;
         case MODULE_RMS_NORM:   return &rms_norm_module_ops;
+        case MODULE_MSE_LOSS:   return &mse_loss_module_ops;
         default:                return NULL;
     }
 }

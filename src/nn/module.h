@@ -16,6 +16,7 @@ typedef enum ModuleType {
     MODULE_SEQUENTIAL,
     MODULE_LAYER_NORM,
     MODULE_RMS_NORM,
+    MODULE_MSE_LOSS,
 } ModuleType;
 
 typedef struct LinearArgs { i64 in_features, out_features; Device device; } LinearArgs;
@@ -26,6 +27,7 @@ typedef struct LeakyReLUArgs { float negative_slope; bool inplace; } LeakyReLUAr
 typedef struct SequentialArgs { Module **modules; i64 count; } SequentialArgs;
 typedef struct LayerNormArgs { i64 normalized_ndim; i64 *normalized_shape; float eps; bool elementwise_affine; Device device; } LayerNormArgs;
 typedef struct RmsNormArgs { i64 normalized_ndim; i64 *normalized_shape; float eps; bool elementwise_affine; Device device; } RmsNormArgs;
+typedef struct MseLossArgs { TensorReduceKind reduce; } MseLossArgs;
 
 typedef union ModuleArgs {
     LinearArgs linear;
@@ -36,6 +38,7 @@ typedef union ModuleArgs {
     SequentialArgs sequential;
     LayerNormArgs layer_norm;
     RmsNormArgs rms_norm;
+    MseLossArgs mse_loss;
 } ModuleArgs;
 
 typedef struct ModuleOps {
@@ -63,5 +66,6 @@ extern const ModuleOps sequential_module_ops;
 extern const ModuleOps layer_norm_module_ops;
 extern const ModuleOps rms_norm_module_ops;
 extern const ModuleOps rsm_norm_module_ops;
+extern const ModuleOps mse_loss_module_ops;
 
 #endif
