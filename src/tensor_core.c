@@ -8,6 +8,22 @@
 #include <string.h>
 #include <stdlib.h>
 
+static TensorStatus copy_host_to_tensor(Tensor *tensor, const void *src) {
+    if (!tensor || !tensor->storage) return TENSOR_ERR_NULL_PTR;
+    if (tensor->storage->bytes == 0) return TENSOR_OK;
+    if (!src) return TENSOR_ERR_NULL_PTR;
+
+    switch (tensor->device.type) {
+        case CPU:
+            memcpy(tensor->storage->data_ptr, src, tensor->storage->bytes);
+            return TENSOR_OK;
+        case CUDA:
+            return gpu_memcpy(tensor->storage->data_ptr, src, tensor->storage->bytes, CUDA, CPU);
+        default:
+            return TENSOR_ERR_UNSUPPORTED;
+    }
+}
+
 TensorStatus tensor_create(Tensor **out, DType dtype, i64 ndim, i64 *shape, DeviceType device) {
     if (!out) return TENSOR_ERR_NULL_PTR;
     *out = NULL;
@@ -107,21 +123,41 @@ TensorStatus tensor_create_randn(Tensor **out, DType dtype, i64 ndim, i64 *shape
     TensorStatus status = tensor_create(&tensor, dtype, ndim, shape, device);
     if (status != TENSOR_OK) return status;
 
+    size_t bytes = tensor->storage->bytes;
+    void *host = NULL;
+    if (bytes > 0) {
+        host = malloc(bytes);
+        if (!host) {
+            tensor_free(tensor);
+            return TENSOR_ERR_OUT_OF_MEMORY;
+        }
+    }
+
     for (size_t i = 0; i < tensor->numel; ++i) {
         float value = (float)rand_normal();
         switch (dtype) {
             case FLOAT32:
-                ((float *)tensor->storage->data_ptr)[i] = value;
+                ((float *)host)[i] = value;
                 break;
             case FLOAT16:
-                ((u16 *)tensor->storage->data_ptr)[i] = float_to_f16(value);
+                ((u16 *)host)[i] = float_to_f16(value);
                 break;
             case BFLOAT16:
-                ((u16 *)tensor->storage->data_ptr)[i] = float_to_bf16(value);
+                ((u16 *)host)[i] = float_to_bf16(value);
                 break;
             default:
+                free(host);
                 tensor_free(tensor);
                 return TENSOR_ERR_UNSUPPORTED;
+        }
+    }
+
+    if (bytes > 0) {
+        status = copy_host_to_tensor(tensor, host);
+        free(host);
+        if (status != TENSOR_OK) {
+            tensor_free(tensor);
+            return status;
         }
     }
 
@@ -137,8 +173,20 @@ TensorStatus tensor_create_zeros(Tensor **out, DType dtype, i64 ndim, i64 *shape
     Tensor *tensor = NULL;
     TensorStatus status = tensor_create(&tensor, dtype, ndim, shape, device);
     if (status != TENSOR_OK) return status;
-    if (tensor->storage->data_ptr && tensor->storage->bytes > 0)
-        memset(tensor->storage->data_ptr, 0, tensor->storage->bytes);
+
+    if (tensor->storage->bytes > 0) {
+        void *host = calloc(1, tensor->storage->bytes);
+        if (!host) {
+            tensor_free(tensor);
+            return TENSOR_ERR_OUT_OF_MEMORY;
+        }
+        status = copy_host_to_tensor(tensor, host);
+        free(host);
+        if (status != TENSOR_OK) {
+            tensor_free(tensor);
+            return status;
+        }
+    }
 
     *out = tensor;
     return TENSOR_OK;
@@ -152,39 +200,52 @@ TensorStatus tensor_create_ones(Tensor **out, DType dtype, i64 ndim, i64 *shape,
     TensorStatus status = tensor_create(&tensor, dtype, ndim, shape, device);
     if (status != TENSOR_OK) return status;
 
-    void *data = tensor->storage->data_ptr;
-    if (!data) {
+    if (tensor->storage->bytes == 0) {
         *out = tensor;
         return TENSOR_OK;
+    }
+
+    void *host = malloc(tensor->storage->bytes);
+    if (!host) {
+        tensor_free(tensor);
+        return TENSOR_ERR_OUT_OF_MEMORY;
     }
 
     for (size_t i = 0; i < tensor->numel; ++i) {
         switch (dtype) {
             case FLOAT32:
-                ((float *)data)[i] = 1.0f;
+                ((float *)host)[i] = 1.0f;
                 break;
             case FLOAT16:
-                ((u16 *)data)[i] = float_to_f16(1.0f);
+                ((u16 *)host)[i] = float_to_f16(1.0f);
                 break;
             case BFLOAT16:
-                ((u16 *)data)[i] = float_to_bf16(1.0f);
+                ((u16 *)host)[i] = float_to_bf16(1.0f);
                 break;
             case INT64:
-                ((i64 *)data)[i] = 1;
+                ((i64 *)host)[i] = 1;
                 break;
             case INT32:
-                ((i32 *)data)[i] = 1;
+                ((i32 *)host)[i] = 1;
                 break;
             case INT8:
-                ((i8 *)data)[i] = 1;
+                ((i8 *)host)[i] = 1;
                 break;
             case BOOL:
-                ((bool *)data)[i] = true;
+                ((bool *)host)[i] = true;
                 break;
             default:
+                free(host);
                 tensor_free(tensor);
                 return TENSOR_ERR_UNSUPPORTED;
         }
+    }
+
+    status = copy_host_to_tensor(tensor, host);
+    free(host);
+    if (status != TENSOR_OK) {
+        tensor_free(tensor);
+        return status;
     }
 
     *out = tensor;
@@ -195,7 +256,12 @@ TensorStatus tensor_create_from_data(Tensor **out, DType dtype, i64 ndim, i64 *s
     if (data_ptr == NULL) return TENSOR_ERR_NULL_PTR;
     TensorStatus status = tensor_create(out, dtype, ndim, shape, device);
     if (status != TENSOR_OK) return status;
-    memcpy((*out)->storage->data_ptr, data_ptr, (*out)->storage->bytes);
+    status = copy_host_to_tensor(*out, data_ptr);
+    if (status != TENSOR_OK) {
+        tensor_free(*out);
+        *out = NULL;
+        return status;
+    }
     return TENSOR_OK;
 }
 
