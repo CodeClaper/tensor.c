@@ -9,6 +9,8 @@ static const ModuleOps *module_ops_for_type(ModuleType type) {
         case MODULE_LEAKY_RELU: return &leaky_relu_module_ops;
         case MODULE_SIGMOID:    return &sigmoid_module_ops;
         case MODULE_SEQUENTIAL: return &sequential_module_ops;
+        case MODULE_LAYER_NORM: return &layer_norm_module_ops;
+        case MODULE_RMS_NORM:   return &rms_norm_module_ops;
         default:                return NULL;
     }
 }
