@@ -3,8 +3,9 @@
 #include "nn/module.h"
 #include <math.h>
 
-static Module *make_relu(void) {
+static Module *make_relu(bool inplace) {
     ModuleArgs args = {0};
+    args.relu.inplace = inplace;
     return module_create(MODULE_RELU, args);
 }
 
@@ -18,7 +19,7 @@ static Tensor *make_input(DType dtype, i64 ndim, i64 *shape,
 }
 
 MU_TEST(test_relu_init) {
-    Module *relu = make_relu();
+    Module *relu = make_relu(false);
 
     mu_check(relu != NULL);
     mu_assert_int_eq(MODULE_RELU, (int)relu->type);
@@ -31,7 +32,7 @@ MU_TEST(test_relu_init) {
 }
 
 MU_TEST(test_relu_forward) {
-    Module *relu = make_relu();
+    Module *relu = make_relu(false);
     mu_check(relu != NULL);
 
     i64 shape[] = {2, 2};
@@ -59,7 +60,7 @@ MU_TEST(test_relu_forward) {
 }
 
 MU_TEST(test_relu_forward_3d) {
-    Module *relu = make_relu();
+    Module *relu = make_relu(false);
     mu_check(relu != NULL);
 
     i64 shape[] = {2, 1, 2};
@@ -86,8 +87,30 @@ MU_TEST(test_relu_forward_3d) {
     relu->ops->destroy(relu);
 }
 
+MU_TEST(test_relu_forward_inplace) {
+    Module *relu = make_relu(true);
+    mu_check(relu != NULL);
+
+    i64 shape[] = {4};
+    float values[] = {-2.0f, 0.0f, 3.5f, -0.5f};
+    Tensor *input = make_input(FLOAT32, 1, shape, values, CPU);
+    mu_check(input != NULL);
+
+    Tensor *output = NULL;
+    mu_check(relu->ops->forward(relu, &output, input) == TENSOR_OK);
+    mu_check(output == input);
+    const float *data = (const float *)output->storage->data_ptr;
+    mu_assert_double_eq(0.0, data[0]);
+    mu_assert_double_eq(0.0, data[1]);
+    mu_assert_double_eq(3.5, data[2]);
+    mu_assert_double_eq(0.0, data[3]);
+
+    tensor_free(output);
+    relu->ops->destroy(relu);
+}
+
 MU_TEST(test_relu_forward_errors) {
-    Module *relu = make_relu();
+    Module *relu = make_relu(false);
     mu_check(relu != NULL);
 
     i64 shape[] = {2};
@@ -109,6 +132,7 @@ MU_TEST_SUITE(test_suite_relu) {
     MU_RUN_TEST(test_relu_init);
     MU_RUN_TEST(test_relu_forward);
     MU_RUN_TEST(test_relu_forward_3d);
+    MU_RUN_TEST(test_relu_forward_inplace);
     MU_RUN_TEST(test_relu_forward_errors);
 }
 

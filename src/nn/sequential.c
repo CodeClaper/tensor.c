@@ -71,8 +71,10 @@ static TensorStatus sequential_forward(Sequential *sequential, Tensor **out, Ten
             if (owned) tensor_free(owned);
             return status;
         }
-        if (owned && owned != next) tensor_free(owned);
-        owned = next;
+        if (next != current) {
+            if (owned) tensor_free(owned);
+            owned = next;
+        }
         current = next;
     }
 

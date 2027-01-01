@@ -4,7 +4,7 @@
 #include "nn_utils.h"
 
 typedef struct ReLU {
-    int reserved;
+    bool inplace;
 } ReLU;
 
 static Module *relu_init_impl(const ModuleArgs args);
@@ -18,7 +18,6 @@ const ModuleOps relu_module_ops = {
 };
 
 static Module *relu_init_impl(const ModuleArgs args) {
-    (void)args;
     Module *module = (Module *)calloc(1, sizeof(Module));
     if (!module) return NULL;
     ReLU *relu = (ReLU *)calloc(1, sizeof(ReLU));
@@ -27,6 +26,7 @@ static Module *relu_init_impl(const ModuleArgs args) {
         return NULL;
     }
 
+    relu->inplace = args.relu.inplace;
     module->type = MODULE_RELU;
     module->ops = &relu_module_ops;
     module->impl = relu;
@@ -37,12 +37,12 @@ static TensorStatus relu_forward(ReLU *relu, Tensor **out, Tensor *input) {
     if (!out) return TENSOR_ERR_NULL_PTR;
     *out = NULL;
     if (!relu || !input || !input->storage) return TENSOR_ERR_NULL_PTR;
-    return tensor_relu(out, input, false);
+    return tensor_relu(out, input, relu->inplace);
 }
 
 static void relu_destroy(ReLU *relu) {
     if (!relu) return;
-    relu->reserved = 0;
+    relu->inplace = false;
 }
 
 static TensorStatus relu_forward_impl(Module *self, Tensor **out, Tensor *input) {

@@ -19,12 +19,14 @@ typedef enum ModuleType {
 typedef struct LinearArgs { i64 in_features, out_features; Device device; } LinearArgs;
 typedef struct ConvArgs { i64 in_c, out_c, kh, kw, sh, sw, ph, pw; Device device; } ConvArgs;
 typedef struct SoftmaxArgs { i32 dim; } SoftmaxArgs;
-typedef struct LeakyReLUArgs { float negative_slope; } LeakyReLUArgs;
+typedef struct ReLUArgs { bool inplace; } ReLUArgs;
+typedef struct LeakyReLUArgs { float negative_slope; bool inplace; } LeakyReLUArgs;
 typedef struct SequentialArgs { Module **modules; i64 count; } SequentialArgs;
 
 typedef union ModuleArgs {
     LinearArgs linear;
     SoftmaxArgs softmax;
+    ReLUArgs relu;
     LeakyReLUArgs leaky_relu;
     ConvArgs conv;
     SequentialArgs sequential;

@@ -17,6 +17,12 @@ static Module *make_relu(void) {
     return module_create(MODULE_RELU, args);
 }
 
+static Module *make_relu_inplace(void) {
+    ModuleArgs args = {0};
+    args.relu.inplace = true;
+    return module_create(MODULE_RELU, args);
+}
+
 static Module *make_softmax(i32 dim) {
     ModuleArgs args = {0};
     args.softmax.dim = dim;
@@ -129,11 +135,41 @@ MU_TEST(test_sequential_forward_errors) {
     sequential->ops->destroy(sequential);
 }
 
+MU_TEST(test_sequential_forward_inplace_child) {
+    Module *modules[2] = {make_relu_inplace(), make_relu()};
+    mu_check(modules[0] != NULL);
+    mu_check(modules[1] != NULL);
+
+    Module *sequential = make_sequential(modules, 2);
+    mu_check(sequential != NULL);
+
+    i64 shape[] = {4};
+    float values[] = {-2.0f, 0.0f, 3.5f, -0.5f};
+    Tensor *input = make_input(1, shape, values);
+    mu_check(input != NULL);
+
+    Tensor *output = NULL;
+    mu_check(sequential->ops->forward(sequential, &output, input) == TENSOR_OK);
+    mu_check(output != NULL);
+    mu_check(output != input);
+
+    const float *data = (const float *)output->storage->data_ptr;
+    mu_assert_double_eq(0.0, data[0]);
+    mu_assert_double_eq(0.0, data[1]);
+    mu_assert_double_eq(3.5, data[2]);
+    mu_assert_double_eq(0.0, data[3]);
+
+    tensor_free(output);
+    tensor_free(input);
+    sequential->ops->destroy(sequential);
+}
+
 MU_TEST_SUITE(test_suite_sequential) {
     MU_RUN_TEST(test_sequential_init);
     MU_RUN_TEST(test_sequential_init_invalid_args);
     MU_RUN_TEST(test_sequential_forward);
     MU_RUN_TEST(test_sequential_forward_errors);
+    MU_RUN_TEST(test_sequential_forward_inplace_child);
 }
 
 int main(void) {

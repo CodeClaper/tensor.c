@@ -5,6 +5,7 @@
 
 typedef struct LeakyReLU {
     float negative_slope;
+    bool inplace;
 } LeakyReLU;
 
 static Module *leaky_relu_init_impl(const ModuleArgs args);
@@ -27,6 +28,7 @@ static Module *leaky_relu_init_impl(const ModuleArgs args) {
     }
 
     leaky_relu->negative_slope = args.leaky_relu.negative_slope;
+    leaky_relu->inplace = args.leaky_relu.inplace;
     module->type = MODULE_LEAKY_RELU;
     module->ops = &leaky_relu_module_ops;
     module->impl = leaky_relu;
@@ -37,12 +39,13 @@ static TensorStatus leaky_relu_forward(LeakyReLU *leaky_relu, Tensor **out, Tens
     if (!out) return TENSOR_ERR_NULL_PTR;
     *out = NULL;
     if (!leaky_relu || !input || !input->storage) return TENSOR_ERR_NULL_PTR;
-    return tensor_leaky_relu(out, input, leaky_relu->negative_slope, false);
+    return tensor_leaky_relu(out, input, leaky_relu->negative_slope, leaky_relu->inplace);
 }
 
 static void leaky_relu_destroy(LeakyReLU *leaky_relu) {
     if (!leaky_relu) return;
     leaky_relu->negative_slope = 1.0f;
+    leaky_relu->inplace = false;
 }
 
 static TensorStatus leaky_relu_forward_impl(Module *self, Tensor **out, Tensor *input) {
