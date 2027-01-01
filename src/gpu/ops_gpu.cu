@@ -404,6 +404,46 @@ __global__ void mse_loss_bf16_kernel(const u16 *a, const u16 *b, u16 *out,
     out[0] = gpu_float_to_bf16(acc);
 }
 
+__global__ void mse_loss_backward_float32_kernel(const float *g, const float *a,
+                                                  const float *b, float *out,
+                                                  size_t n, int reduce) {
+    size_t i = (size_t)blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= n) return;
+    float gi = (reduce == (int)TENSOR_REDUCE_NONE) ? g[i] : g[0];
+    float d = a[i] - b[i];
+    float v = 2.0f * d * gi;
+    if (reduce == (int)TENSOR_REDUCE_MEAN) v /= (float)n;
+    out[i] = v;
+}
+
+__global__ void mse_loss_backward_f16_kernel(const u16 *g, const u16 *a,
+                                             const u16 *b, u16 *out,
+                                             size_t n, int reduce) {
+    size_t i = (size_t)blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= n) return;
+    float gi = (reduce == (int)TENSOR_REDUCE_NONE)
+        ? gpu_f16_to_float(g[i])
+        : gpu_f16_to_float(g[0]);
+    float d = gpu_f16_to_float(a[i]) - gpu_f16_to_float(b[i]);
+    float v = 2.0f * d * gi;
+    if (reduce == (int)TENSOR_REDUCE_MEAN) v /= (float)n;
+    out[i] = gpu_float_to_f16(v);
+}
+
+__global__ void mse_loss_backward_bf16_kernel(const u16 *g, const u16 *a,
+                                              const u16 *b, u16 *out,
+                                              size_t n, int reduce) {
+    size_t i = (size_t)blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= n) return;
+    float gi = (reduce == (int)TENSOR_REDUCE_NONE)
+        ? gpu_bf16_to_float(g[i])
+        : gpu_bf16_to_float(g[0]);
+    float d = gpu_bf16_to_float(a[i]) - gpu_bf16_to_float(b[i]);
+    float v = 2.0f * d * gi;
+    if (reduce == (int)TENSOR_REDUCE_MEAN) v /= (float)n;
+    out[i] = gpu_float_to_bf16(v);
+}
+
 __global__ void softmax_float32_kernel(const float *a, float *out,
                                        size_t slices, size_t reduce,
                                        size_t inner) {
@@ -1071,6 +1111,92 @@ TensorStatus tensor_mse_loss_gpu_op(Tensor *result, Tensor *input, Tensor *targe
         case BFLOAT16:
             mse_loss_bf16_kernel<<<(unsigned int)blocks, (unsigned int)threads>>>(
                 (const u16 *)a_data, (const u16 *)b_data,
+                (u16 *)out_data, n, reduce_i);
+            break;
+        default:
+            return TENSOR_ERR_UNSUPPORTED;
+    }
+
+    cudaError_t err = cudaGetLastError();
+    if (err != cudaSuccess) {
+        return err == cudaErrorMemoryAllocation ? TENSOR_ERR_OUT_OF_MEMORY : TENSOR_ERR_UNSUPPORTED;
+    }
+    return TENSOR_OK;
+}
+
+#ifdef __cplusplus
+extern "C"
+#endif
+TensorStatus tensor_mse_loss_backward_gpu_op(Tensor *result, Tensor *grad_output,
+                                             Tensor *input, Tensor *target,
+                                             TensorReduceKind reduce) {
+    if (!result || !grad_output || !input || !target ||
+        !result->storage || !grad_output->storage ||
+        !input->storage || !target->storage) {
+        return TENSOR_ERR_NULL_PTR;
+    }
+    if (input->device.type != CUDA || target->device.type != CUDA ||
+        grad_output->device.type != CUDA || result->device.type != CUDA) {
+        return TENSOR_ERR_UNSUPPORTED;
+    }
+    if (input->device.index != target->device.index ||
+        input->device.index != grad_output->device.index ||
+        input->device.index != result->device.index) {
+        return TENSOR_ERR_DEVICE_MISMATCH;
+    }
+    if (input->dtype != target->dtype || input->dtype != grad_output->dtype ||
+        input->dtype != result->dtype) {
+        return TENSOR_ERR_DTYPE_MISMATCH;
+    }
+    if (reduce != TENSOR_REDUCE_NONE && reduce != TENSOR_REDUCE_MEAN &&
+        reduce != TENSOR_REDUCE_SUM) {
+        return TENSOR_ERR_UNSUPPORTED;
+    }
+    if (input->numel != target->numel || result->numel != input->numel) {
+        return TENSOR_ERR_SHAPE_MISMATCH;
+    }
+    if (reduce == TENSOR_REDUCE_NONE) {
+        if (grad_output->numel != input->numel) return TENSOR_ERR_SHAPE_MISMATCH;
+    } else if (grad_output->numel != 1) {
+        return TENSOR_ERR_SHAPE_MISMATCH;
+    }
+    if (input->dtype != FLOAT32 && input->dtype != FLOAT16 && input->dtype != BFLOAT16) {
+        return TENSOR_ERR_UNSUPPORTED;
+    }
+
+    size_t ele_size = dtype_size(input->dtype);
+    if (ele_size == 0) return TENSOR_ERR_UNSUPPORTED;
+    if (input->numel == 0) return TENSOR_OK;
+    if (!input->storage->data_ptr || !target->storage->data_ptr ||
+        !grad_output->storage->data_ptr || !result->storage->data_ptr) {
+        return TENSOR_ERR_NULL_PTR;
+    }
+
+    const char *g_data = (const char *)grad_output->storage->data_ptr +
+        grad_output->offset * ele_size;
+    const char *a_data = (const char *)input->storage->data_ptr + input->offset * ele_size;
+    const char *b_data = (const char *)target->storage->data_ptr + target->offset * ele_size;
+    char *out_data = (char *)result->storage->data_ptr + result->offset * ele_size;
+
+    const size_t n = input->numel;
+    const size_t threads = 256;
+    const size_t blocks = (n + threads - 1) / threads;
+    const int reduce_i = (int)reduce;
+
+    switch (input->dtype) {
+        case FLOAT32:
+            mse_loss_backward_float32_kernel<<<(unsigned int)blocks, (unsigned int)threads>>>(
+                (const float *)g_data, (const float *)a_data, (const float *)b_data,
+                (float *)out_data, n, reduce_i);
+            break;
+        case FLOAT16:
+            mse_loss_backward_f16_kernel<<<(unsigned int)blocks, (unsigned int)threads>>>(
+                (const u16 *)g_data, (const u16 *)a_data, (const u16 *)b_data,
+                (u16 *)out_data, n, reduce_i);
+            break;
+        case BFLOAT16:
+            mse_loss_backward_bf16_kernel<<<(unsigned int)blocks, (unsigned int)threads>>>(
+                (const u16 *)g_data, (const u16 *)a_data, (const u16 *)b_data,
                 (u16 *)out_data, n, reduce_i);
             break;
         default:

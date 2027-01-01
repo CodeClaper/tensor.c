@@ -18,6 +18,7 @@ TensorStatus tensor_rsm_norm_gpu_op(Tensor *result, Tensor *a, Tensor *weight, i
 TensorStatus tensor_matmat_gpu_op(Tensor *result, Tensor *a, Tensor *b);
 TensorStatus tensor_addmm_gpu_op(Tensor *result, Tensor *a, Tensor *b, Tensor *c, double beta, double alpha);
 TensorStatus tensor_mse_loss_gpu_op(Tensor *result, Tensor *input, Tensor *target, TensorReduceKind reduce);
+TensorStatus tensor_mse_loss_backward_gpu_op(Tensor *result, Tensor *grad_output, Tensor *input, Tensor *target, TensorReduceKind reduce);
 TensorStatus tensor_strided_copy_gpu_op(Tensor *src, Tensor *dst);
 
 #ifdef __cplusplus
