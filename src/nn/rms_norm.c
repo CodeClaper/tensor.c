@@ -18,15 +18,17 @@ static TensorStatus rsm_norm_forward_impl(Module *self, Tensor **out, Tensor *in
 static void rsm_norm_destroy_impl(Module *self);
 
 const ModuleOps rms_norm_module_ops = {
-    rsm_norm_init_impl,
-    rsm_norm_forward_impl,
-    rsm_norm_destroy_impl
+    .init = rsm_norm_init_impl,
+    .forward = rsm_norm_forward_impl,
+    .backward = NULL,
+    .destroy = rsm_norm_destroy_impl
 };
 
 const ModuleOps rsm_norm_module_ops = {
-    rsm_norm_init_impl,
-    rsm_norm_forward_impl,
-    rsm_norm_destroy_impl
+    .init = rsm_norm_init_impl,
+    .forward = rsm_norm_forward_impl,
+    .backward = NULL,
+    .destroy = rsm_norm_destroy_impl
 };
 
 static void rsm_norm_free_params(RsmNorm *rsm_norm) {

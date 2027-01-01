@@ -12,9 +12,10 @@ static TensorStatus relu_forward_impl(Module *self, Tensor **out, Tensor *input,
 static void relu_destroy_impl(Module *self);
 
 const ModuleOps relu_module_ops = {
-    relu_init_impl,
-    relu_forward_impl,
-    relu_destroy_impl
+    .init = relu_init_impl,
+    .forward = relu_forward_impl,
+    .backward = NULL,
+    .destroy = relu_destroy_impl
 };
 
 static Module *relu_init_impl(const ModuleArgs args) {

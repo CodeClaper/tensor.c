@@ -13,9 +13,10 @@ static TensorStatus sequential_forward_impl(Module *self, Tensor **out, Tensor *
 static void sequential_destroy_impl(Module *self);
 
 const ModuleOps sequential_module_ops = {
-    sequential_init_impl,
-    sequential_forward_impl,
-    sequential_destroy_impl
+    .init = sequential_init_impl,
+    .forward = sequential_forward_impl,
+    .backward = NULL,
+    .destroy = sequential_destroy_impl
 };
 
 static Module *sequential_init_impl(const ModuleArgs args) {

@@ -13,9 +13,10 @@ static TensorStatus sigmoid_forward_impl(Module *self, Tensor **out, Tensor *inp
 static void sigmoid_destroy_impl(Module *self);
 
 const ModuleOps sigmoid_module_ops = {
-    sigmoid_init_impl,
-    sigmoid_forward_impl,
-    sigmoid_destroy_impl
+    .init = sigmoid_init_impl,
+    .forward = sigmoid_forward_impl,
+    .backward = NULL,
+    .destroy = sigmoid_destroy_impl
 };
 
 static Module *sigmoid_init_impl(const ModuleArgs args) {

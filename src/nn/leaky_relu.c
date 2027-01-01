@@ -13,9 +13,10 @@ static TensorStatus leaky_relu_forward_impl(Module *self, Tensor **out, Tensor *
 static void leaky_relu_destroy_impl(Module *self);
 
 const ModuleOps leaky_relu_module_ops = {
-    leaky_relu_init_impl,
-    leaky_relu_forward_impl,
-    leaky_relu_destroy_impl
+    .init = leaky_relu_init_impl,
+    .forward = leaky_relu_forward_impl,
+    .backward = NULL,
+    .destroy = leaky_relu_destroy_impl
 };
 
 static Module *leaky_relu_init_impl(const ModuleArgs args) {

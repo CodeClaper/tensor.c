@@ -19,9 +19,10 @@ static void linear_destroy_impl(Module *self);
 static TensorStatus linear_forward_device(Tensor *weight, Tensor *bias, Tensor *input, Tensor **out);
 
 const ModuleOps linear_module_ops = {
-    linear_init_impl,
-    linear_forward_impl,
-    linear_destroy_impl
+    .init = linear_init_impl,
+    .forward = linear_forward_impl,
+    .backward = NULL,
+    .destroy = linear_destroy_impl
 };
 
 static TensorStatus linear_forward_device(Tensor *weight, Tensor *bias, Tensor *input, Tensor **out) {

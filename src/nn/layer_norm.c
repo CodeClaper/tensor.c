@@ -19,9 +19,10 @@ static TensorStatus layer_norm_forward_impl(Module *self, Tensor **out, Tensor *
 static void layer_norm_destroy_impl(Module *self);
 
 const ModuleOps layer_norm_module_ops = {
-    layer_norm_init_impl,
-    layer_norm_forward_impl,
-    layer_norm_destroy_impl
+    .init = layer_norm_init_impl,
+    .forward = layer_norm_forward_impl,
+    .backward = NULL,
+    .destroy = layer_norm_destroy_impl
 };
 
 static void layer_norm_free_params(LayerNorm *layer_norm) {

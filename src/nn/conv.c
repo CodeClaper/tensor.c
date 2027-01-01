@@ -17,9 +17,10 @@ static TensorStatus conv2d_forward_impl(Module *self, Tensor **out, Tensor *inpu
 static void conv2d_destroy_impl(Module *self);
 
 const ModuleOps conv2d_module_ops = {
-    conv2d_init_impl,
-    conv2d_forward_impl,
-    conv2d_destroy_impl
+    .init = conv2d_init_impl,
+    .forward = conv2d_forward_impl,
+    .backward = NULL,
+    .destroy = conv2d_destroy_impl
 };
 
 static TensorStatus conv2d_forward_cpu(Conv2D *conv, Tensor *weight, Tensor *bias,

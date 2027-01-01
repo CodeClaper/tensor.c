@@ -12,9 +12,10 @@ static TensorStatus softmax_forward_impl(Module *self, Tensor **out, Tensor *inp
 static void softmax_destroy_impl(Module *self);
 
 const ModuleOps softmax_module_ops = {
-    softmax_init_impl,
-    softmax_forward_impl,
-    softmax_destroy_impl
+    .init = softmax_init_impl,
+    .forward = softmax_forward_impl,
+    .backward = NULL,
+    .destroy = softmax_destroy_impl
 };
 
 static Module *softmax_init_impl(const ModuleArgs args) {
