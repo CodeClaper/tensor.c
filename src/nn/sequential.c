@@ -1,7 +1,7 @@
 #include <stddef.h>
 #include <stdlib.h>
 #include "module.h"
-#include "tensor_core.h"
+#include "../tensor_core.h"
 
 typedef struct Sequential {
     Module **modules;
