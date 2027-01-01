@@ -13,5 +13,6 @@ TensorStatus tensor_layer_norm_cpu_op(Tensor *result, Tensor *a, Tensor *weight,
 TensorStatus tensor_rsm_norm_cpu_op(Tensor *result, Tensor *a, Tensor *weight, i64 groups, i64 norm_size, float eps);
 TensorStatus tensor_matmat_cpu_op(Tensor *result, Tensor *a, Tensor *b);
 TensorStatus tensor_addmm_cpu_op(Tensor *result, Tensor *a, Tensor *b, Tensor *c, double beta, double alpha);
+TensorStatus tensor_mse_loss_cpu_op(Tensor *result, Tensor *input, Tensor *target, TensorReduceKind reduce);
 TensorStatus tensor_strided_copy_cpu_op(Tensor *src, Tensor *dst);
 #endif

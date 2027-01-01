@@ -53,6 +53,12 @@ typedef enum {
     TENSOR_OP_MATMAT,
 } TensorOpKind;
 
+typedef enum {
+    TENSOR_REDUCE_NONE = 0,
+    TENSOR_REDUCE_MEAN = 1,
+    TENSOR_REDUCE_SUM  = 2,
+} TensorReduceKind;
+
 typedef enum DeviceType {
     CPU,
     CUDA,
