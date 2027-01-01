@@ -484,6 +484,60 @@ __global__ void layer_norm_bf16_kernel(const u16 *a, const u16 *w, const u16 *b,
     }
 }
 
+__global__ void rms_norm_float32_kernel(const float *a, const float *w, float *out,
+                                        size_t groups, size_t norm_size, float eps) {
+    size_t g = (size_t)blockIdx.x * blockDim.x + threadIdx.x;
+    if (g >= groups) return;
+    size_t base = g * norm_size;
+    float sum_sq = 0.0f;
+    for (size_t i = 0; i < norm_size; ++i) {
+        float v = a[base + i];
+        sum_sq += v * v;
+    }
+    float inv_rms = rsqrtf(sum_sq / (float)norm_size + eps);
+    for (size_t i = 0; i < norm_size; ++i) {
+        float v = a[base + i] * inv_rms;
+        if (w) v *= w[i];
+        out[base + i] = v;
+    }
+}
+
+__global__ void rms_norm_f16_kernel(const u16 *a, const u16 *w, u16 *out,
+                                    size_t groups, size_t norm_size, float eps) {
+    size_t g = (size_t)blockIdx.x * blockDim.x + threadIdx.x;
+    if (g >= groups) return;
+    size_t base = g * norm_size;
+    float sum_sq = 0.0f;
+    for (size_t i = 0; i < norm_size; ++i) {
+        float v = gpu_f16_to_float(a[base + i]);
+        sum_sq += v * v;
+    }
+    float inv_rms = rsqrtf(sum_sq / (float)norm_size + eps);
+    for (size_t i = 0; i < norm_size; ++i) {
+        float v = gpu_f16_to_float(a[base + i]) * inv_rms;
+        if (w) v *= gpu_f16_to_float(w[i]);
+        out[base + i] = gpu_float_to_f16(v);
+    }
+}
+
+__global__ void rms_norm_bf16_kernel(const u16 *a, const u16 *w, u16 *out,
+                                     size_t groups, size_t norm_size, float eps) {
+    size_t g = (size_t)blockIdx.x * blockDim.x + threadIdx.x;
+    if (g >= groups) return;
+    size_t base = g * norm_size;
+    float sum_sq = 0.0f;
+    for (size_t i = 0; i < norm_size; ++i) {
+        float v = gpu_bf16_to_float(a[base + i]);
+        sum_sq += v * v;
+    }
+    float inv_rms = rsqrtf(sum_sq / (float)norm_size + eps);
+    for (size_t i = 0; i < norm_size; ++i) {
+        float v = gpu_bf16_to_float(a[base + i]) * inv_rms;
+        if (w) v *= gpu_bf16_to_float(w[i]);
+        out[base + i] = gpu_float_to_bf16(v);
+    }
+}
+
 __global__ void matmat_float32_kernel(const float *a, const float *b, float *out,
                                       size_t M, size_t K, size_t N) {
     size_t idx = (size_t)blockIdx.x * blockDim.x + threadIdx.x;
@@ -984,6 +1038,63 @@ TensorStatus tensor_layer_norm_gpu_op(Tensor *result, Tensor *a, Tensor *weight,
             layer_norm_bf16_kernel<<<(unsigned int)blocks, (unsigned int)threads>>>(
                 (const u16 *)a_data, (const u16 *)w_data, (const u16 *)b_data,
                 (u16 *)out_data, (size_t)groups, (size_t)norm_size, eps);
+            break;
+        default:
+            return TENSOR_ERR_UNSUPPORTED;
+    }
+
+    cudaError_t err = cudaGetLastError();
+    if (err != cudaSuccess) {
+        return err == cudaErrorMemoryAllocation ? TENSOR_ERR_OUT_OF_MEMORY : TENSOR_ERR_UNSUPPORTED;
+    }
+    return TENSOR_OK;
+}
+
+#ifdef __cplusplus
+extern "C"
+#endif
+TensorStatus tensor_rsm_norm_gpu_op(Tensor *result, Tensor *a, Tensor *weight,
+                                    i64 groups, i64 norm_size, float eps) {
+    if (!result || !a || !result->storage || !a->storage) return TENSOR_ERR_NULL_PTR;
+    if (a->device.type != CUDA || result->device.type != CUDA) return TENSOR_ERR_UNSUPPORTED;
+    if (result->dtype != a->dtype) return TENSOR_ERR_DTYPE_MISMATCH;
+    if (groups < 0 || norm_size <= 0) return TENSOR_ERR_INVALID_DIM;
+    if ((size_t)groups * (size_t)norm_size != a->numel) return TENSOR_ERR_SHAPE_MISMATCH;
+    if (result->numel != a->numel) return TENSOR_ERR_SHAPE_MISMATCH;
+    if (a->dtype != FLOAT32 && a->dtype != FLOAT16 && a->dtype != BFLOAT16) {
+        return TENSOR_ERR_UNSUPPORTED;
+    }
+
+    size_t ele_size = dtype_size(a->dtype);
+    if (ele_size == 0) return TENSOR_ERR_UNSUPPORTED;
+    if (a->numel == 0) return TENSOR_OK;
+    if (!a->storage->data_ptr || !result->storage->data_ptr) return TENSOR_ERR_NULL_PTR;
+    if (weight && (!weight->storage || !weight->storage->data_ptr)) return TENSOR_ERR_NULL_PTR;
+
+    const char *a_data = (const char *)a->storage->data_ptr + a->offset * ele_size;
+    char *out_data = (char *)result->storage->data_ptr + result->offset * ele_size;
+    const char *w_data = weight
+        ? (const char *)weight->storage->data_ptr + weight->offset * ele_size
+        : NULL;
+
+    const size_t threads = 256;
+    const size_t blocks = ((size_t)groups + threads - 1) / threads;
+
+    switch (a->dtype) {
+        case FLOAT32:
+            rms_norm_float32_kernel<<<(unsigned int)blocks, (unsigned int)threads>>>(
+                (const float *)a_data, (const float *)w_data, (float *)out_data,
+                (size_t)groups, (size_t)norm_size, eps);
+            break;
+        case FLOAT16:
+            rms_norm_f16_kernel<<<(unsigned int)blocks, (unsigned int)threads>>>(
+                (const u16 *)a_data, (const u16 *)w_data, (u16 *)out_data,
+                (size_t)groups, (size_t)norm_size, eps);
+            break;
+        case BFLOAT16:
+            rms_norm_bf16_kernel<<<(unsigned int)blocks, (unsigned int)threads>>>(
+                (const u16 *)a_data, (const u16 *)w_data, (u16 *)out_data,
+                (size_t)groups, (size_t)norm_size, eps);
             break;
         default:
             return TENSOR_ERR_UNSUPPORTED;

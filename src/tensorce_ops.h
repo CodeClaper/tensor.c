@@ -23,5 +23,6 @@ TensorStatus tensor_cos(Tensor **out, Tensor *a);
 TensorStatus tensor_matmat(Tensor **out, Tensor *a, Tensor *b);
 TensorStatus tensor_addmm(Tensor **out, Tensor *a, Tensor *b, Tensor *c, double beta, double alpha);
 TensorStatus tensor_layer_norm(Tensor **out, Tensor *a, i64 normalized_ndim, i64 *normalized_shape, Tensor *weight, Tensor *bias, float eps);
+TensorStatus tensor_rsm_norm(Tensor **out, Tensor *a, i64 normalized_ndim, i64 *normalized_shape, Tensor *weight, float eps);
 
 #endif

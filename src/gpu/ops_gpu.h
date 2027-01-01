@@ -14,6 +14,7 @@ TensorStatus tensor_softmax_gpu_op(Tensor *result, Tensor *a, i64 axis);
 TensorStatus tensor_relu_gpu_op(Tensor *result, Tensor *a);
 TensorStatus tensor_leaky_relu_gpu_op(Tensor *result, Tensor *a, float negative_slope);
 TensorStatus tensor_layer_norm_gpu_op(Tensor *result, Tensor *a, Tensor *weight, Tensor *bias, i64 groups, i64 norm_size, float eps);
+TensorStatus tensor_rsm_norm_gpu_op(Tensor *result, Tensor *a, Tensor *weight, i64 groups, i64 norm_size, float eps);
 TensorStatus tensor_matmat_gpu_op(Tensor *result, Tensor *a, Tensor *b);
 TensorStatus tensor_addmm_gpu_op(Tensor *result, Tensor *a, Tensor *b, Tensor *c, double beta, double alpha);
 TensorStatus tensor_strided_copy_gpu_op(Tensor *src, Tensor *dst);
