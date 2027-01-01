@@ -465,20 +465,14 @@ TensorStatus tensor_layer_norm(Tensor **out, Tensor *a, i64 normalized_ndim,
     *out = NULL;
     if (!a || !a->storage) return TENSOR_ERR_NULL_PTR;
     if (!tensor_layer_norm_is_float_dtype(a->dtype)) return TENSOR_ERR_UNSUPPORTED;
-    if (normalized_ndim <= 0 || normalized_ndim > a->ndim || !normalized_shape) {
-        return TENSOR_ERR_INVALID_DIM;
-    }
+    if (normalized_ndim <= 0 || normalized_ndim > a->ndim || !normalized_shape) return TENSOR_ERR_INVALID_DIM;
 
     size_t norm_size = 1;
     i64 first_norm_dim = a->ndim - normalized_ndim;
     for (i64 d = 0; d < normalized_ndim; ++d) {
         if (normalized_shape[d] <= 0) return TENSOR_ERR_INVALID_DIM;
-        if (a->shape[first_norm_dim + d] != normalized_shape[d]) {
-            return TENSOR_ERR_SHAPE_MISMATCH;
-        }
-        if ((size_t)normalized_shape[d] > SIZE_MAX / norm_size) {
-            return TENSOR_ERR_INVALID_DIM;
-        }
+        if (a->shape[first_norm_dim + d] != normalized_shape[d]) return TENSOR_ERR_SHAPE_MISMATCH;
+        if ((size_t)normalized_shape[d] > SIZE_MAX / norm_size) return TENSOR_ERR_INVALID_DIM;
         norm_size *= (size_t)normalized_shape[d];
     }
 
@@ -538,20 +532,14 @@ TensorStatus tensor_rsm_norm(Tensor **out, Tensor *a, i64 normalized_ndim,
     *out = NULL;
     if (!a || !a->storage) return TENSOR_ERR_NULL_PTR;
     if (!tensor_layer_norm_is_float_dtype(a->dtype)) return TENSOR_ERR_UNSUPPORTED;
-    if (normalized_ndim <= 0 || normalized_ndim > a->ndim || !normalized_shape) {
-        return TENSOR_ERR_INVALID_DIM;
-    }
+    if (normalized_ndim <= 0 || normalized_ndim > a->ndim || !normalized_shape) return TENSOR_ERR_INVALID_DIM;
 
     size_t norm_size = 1;
     i64 first_norm_dim = a->ndim - normalized_ndim;
     for (i64 d = 0; d < normalized_ndim; ++d) {
         if (normalized_shape[d] <= 0) return TENSOR_ERR_INVALID_DIM;
-        if (a->shape[first_norm_dim + d] != normalized_shape[d]) {
-            return TENSOR_ERR_SHAPE_MISMATCH;
-        }
-        if ((size_t)normalized_shape[d] > SIZE_MAX / norm_size) {
-            return TENSOR_ERR_INVALID_DIM;
-        }
+        if (a->shape[first_norm_dim + d] != normalized_shape[d]) return TENSOR_ERR_SHAPE_MISMATCH;
+        if ((size_t)normalized_shape[d] > SIZE_MAX / norm_size) return TENSOR_ERR_INVALID_DIM;
         norm_size *= (size_t)normalized_shape[d];
     }
 
