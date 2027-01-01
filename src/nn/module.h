@@ -11,6 +11,7 @@ typedef enum ModuleType {
     MODULE_CONV1D,
     MODULE_CONV2D,
     MODULE_RELU,
+    MODULE_LEAKY_RELU,
     MODULE_SIGMOID,
     MODULE_SEQUENTIAL,
 } ModuleType;
@@ -18,11 +19,13 @@ typedef enum ModuleType {
 typedef struct LinearArgs { i64 in_features, out_features; Device device; } LinearArgs;
 typedef struct ConvArgs { i64 in_c, out_c, kh, kw, sh, sw, ph, pw; Device device; } ConvArgs;
 typedef struct SoftmaxArgs { i32 dim; } SoftmaxArgs;
+typedef struct LeakyReLUArgs { float negative_slope; } LeakyReLUArgs;
 typedef struct SequentialArgs { Module **modules; i64 count; } SequentialArgs;
 
 typedef union ModuleArgs {
     LinearArgs linear;
     SoftmaxArgs softmax;
+    LeakyReLUArgs leaky_relu;
     ConvArgs conv;
     SequentialArgs sequential;
 } ModuleArgs;
@@ -44,6 +47,7 @@ Module *module_create(ModuleType type, const ModuleArgs args);
 extern const ModuleOps linear_module_ops;
 extern const ModuleOps conv2d_module_ops;
 extern const ModuleOps relu_module_ops;
+extern const ModuleOps leaky_relu_module_ops;
 extern const ModuleOps sigmoid_module_ops;
 extern const ModuleOps softmax_module_ops;
 extern const ModuleOps sequential_module_ops;
