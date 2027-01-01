@@ -11,6 +11,7 @@ TensorStatus tensor_binary_gpu_op(Tensor **out, Tensor *a, Tensor *b, TensorOpKi
 TensorStatus tensor_unary_gpu_op(Tensor **out, Tensor *a, TensorOpKind op);
 TensorStatus tensor_reduce_gpu_op(Tensor *result, Tensor *a, i64 axis, TensorOpKind op);
 TensorStatus tensor_softmax_gpu_op(Tensor *result, Tensor *a, i64 axis);
+TensorStatus tensor_relu_gpu_op(Tensor *result, Tensor *a);
 TensorStatus tensor_matmat_gpu_op(Tensor *result, Tensor *a, Tensor *b);
 TensorStatus tensor_addmm_gpu_op(Tensor *result, Tensor *a, Tensor *b, Tensor *c, double beta, double alpha);
 TensorStatus tensor_strided_copy_gpu_op(Tensor *src, Tensor *dst);

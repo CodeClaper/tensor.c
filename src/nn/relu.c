@@ -37,25 +37,7 @@ static TensorStatus relu_forward(ReLU *relu, Tensor **out, Tensor *input) {
     if (!out) return TENSOR_ERR_NULL_PTR;
     *out = NULL;
     if (!relu || !input || !input->storage) return TENSOR_ERR_NULL_PTR;
-    if (input->dtype == BOOL) return TENSOR_ERR_UNSUPPORTED;
-
-    bool contiguous = false;
-    TensorStatus status = tensor_is_contiguous(input, &contiguous);
-    if (status != TENSOR_OK) return status;
-    if (!contiguous) return TENSOR_ERR_NOT_CONTIGUOUS;
-
-    Tensor *zeros = NULL;
-    status = nn_create_constant(&zeros, input->dtype, input->ndim,
-                                input->shape, input->device, false);
-    if (status != TENSOR_OK) return status;
-
-    Tensor *result = NULL;
-    status = tensor_maximum(&result, input, zeros);
-    tensor_free(zeros);
-    if (status != TENSOR_OK) return status;
-
-    *out = result;
-    return TENSOR_OK;
+    return tensor_relu(out, input, false);
 }
 
 static void relu_destroy(ReLU *relu) {

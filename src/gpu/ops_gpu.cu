@@ -211,6 +211,34 @@ __global__ void unary_bool_kernel(const bool *a, bool *out, size_t n) {
     out[i] = !a[i];
 }
 
+__global__ void relu_float32_kernel(const float *a, float *out, size_t n) {
+    size_t i = (size_t)blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= n) return;
+    float v = a[i];
+    out[i] = v > 0.0f ? v : 0.0f;
+}
+
+__global__ void relu_f16_kernel(const u16 *a, u16 *out, size_t n) {
+    size_t i = (size_t)blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= n) return;
+    float v = gpu_f16_to_float(a[i]);
+    out[i] = gpu_float_to_f16(v > 0.0f ? v : 0.0f);
+}
+
+__global__ void relu_bf16_kernel(const u16 *a, u16 *out, size_t n) {
+    size_t i = (size_t)blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= n) return;
+    float v = gpu_bf16_to_float(a[i]);
+    out[i] = gpu_float_to_bf16(v > 0.0f ? v : 0.0f);
+}
+
+template <typename T>
+__global__ void relu_int_kernel(const T *a, T *out, size_t n) {
+    size_t i = (size_t)blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= n) return;
+    out[i] = a[i] > (T)0 ? a[i] : (T)0;
+}
+
 
 __global__ void reduce_float32_kernel(const float *a, float *out,
                                       size_t out_numel, size_t reduce,
@@ -594,6 +622,64 @@ TensorStatus tensor_unary_gpu_op(Tensor **out, Tensor *a, TensorOpKind op) {
     return TENSOR_OK;
 }
 
+
+#ifdef __cplusplus
+extern "C"
+#endif
+TensorStatus tensor_relu_gpu_op(Tensor *result, Tensor *a) {
+    if (!result || !a || !result->storage || !a->storage) return TENSOR_ERR_NULL_PTR;
+    if (a->device.type != CUDA || result->device.type != CUDA) return TENSOR_ERR_UNSUPPORTED;
+    if (result->dtype != a->dtype) return TENSOR_ERR_DTYPE_MISMATCH;
+    if (result->numel != a->numel) return TENSOR_ERR_SHAPE_MISMATCH;
+
+    size_t ele_size = dtype_size(a->dtype);
+    if (ele_size == 0) return TENSOR_ERR_UNSUPPORTED;
+    if (a->dtype == BOOL) return TENSOR_ERR_UNSUPPORTED;
+    if (a->numel == 0) return TENSOR_OK;
+    if (!a->storage->data_ptr || !result->storage->data_ptr) return TENSOR_ERR_NULL_PTR;
+
+    const char *a_data = (const char *)a->storage->data_ptr + a->offset * ele_size;
+    char *out_data = (char *)result->storage->data_ptr + result->offset * ele_size;
+
+    const size_t n = result->numel;
+    const size_t threads = 256;
+    const size_t blocks = (n + threads - 1) / threads;
+
+    switch (a->dtype) {
+        case FLOAT32:
+            relu_float32_kernel<<<(unsigned int)blocks, (unsigned int)threads>>>(
+                (const float *)a_data, (float *)out_data, n);
+            break;
+        case FLOAT16:
+            relu_f16_kernel<<<(unsigned int)blocks, (unsigned int)threads>>>(
+                (const u16 *)a_data, (u16 *)out_data, n);
+            break;
+        case BFLOAT16:
+            relu_bf16_kernel<<<(unsigned int)blocks, (unsigned int)threads>>>(
+                (const u16 *)a_data, (u16 *)out_data, n);
+            break;
+        case INT64:
+            relu_int_kernel<i64><<<(unsigned int)blocks, (unsigned int)threads>>>(
+                (const i64 *)a_data, (i64 *)out_data, n);
+            break;
+        case INT32:
+            relu_int_kernel<i32><<<(unsigned int)blocks, (unsigned int)threads>>>(
+                (const i32 *)a_data, (i32 *)out_data, n);
+            break;
+        case INT8:
+            relu_int_kernel<i8><<<(unsigned int)blocks, (unsigned int)threads>>>(
+                (const i8 *)a_data, (i8 *)out_data, n);
+            break;
+        default:
+            return TENSOR_ERR_UNSUPPORTED;
+    }
+
+    cudaError_t err = cudaGetLastError();
+    if (err != cudaSuccess) {
+        return err == cudaErrorMemoryAllocation ? TENSOR_ERR_OUT_OF_MEMORY : TENSOR_ERR_UNSUPPORTED;
+    }
+    return TENSOR_OK;
+}
 
 #ifdef __cplusplus
 extern "C"

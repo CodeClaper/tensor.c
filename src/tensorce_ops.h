@@ -1,6 +1,7 @@
 #ifndef __TENSORCE_OPS_H__
 #define __TENSORCE_OPS_H__
 
+#include <stdbool.h>
 #include "tensor.h"
 
 TensorStatus tensor_add(Tensor **out, Tensor *a, Tensor *b);
@@ -12,6 +13,7 @@ TensorStatus tensor_minimum(Tensor **out, Tensor *a, Tensor *b);
 TensorStatus tensor_sum(Tensor **out, Tensor *a, i32 dim);
 TensorStatus tensor_mean(Tensor **out, Tensor *a, i32 dim);
 TensorStatus tensor_softmax(Tensor **out, Tensor *a, i32 dim);
+TensorStatus tensor_relu(Tensor **out, Tensor *a, bool inplace);
 TensorStatus tensor_neg(Tensor **out, Tensor *a);
 TensorStatus tensor_exp(Tensor **out, Tensor *a);
 TensorStatus tensor_sqrt(Tensor **out, Tensor *a);
