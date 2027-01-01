@@ -429,3 +429,106 @@ TensorStatus tensor_addmm(Tensor **out, Tensor *a, Tensor *b, Tensor *c, double 
     *out = result;
     return TENSOR_OK;
 }
+
+static bool tensor_layer_norm_is_float_dtype(DType dtype) {
+    return dtype == FLOAT32 || dtype == FLOAT16 || dtype == BFLOAT16;
+}
+
+static TensorStatus tensor_layer_norm_check_affine(Tensor *param, const char *name,
+                                                   i64 ndim, const i64 *shape,
+                                                   size_t numel, Tensor *a) {
+    (void)name;
+    if (!param) return TENSOR_OK;
+    if (!param->storage) return TENSOR_ERR_NULL_PTR;
+    if (param->dtype != a->dtype) return TENSOR_ERR_DTYPE_MISMATCH;
+    if (param->device.type != a->device.type || param->device.index != a->device.index) {
+        return TENSOR_ERR_DEVICE_MISMATCH;
+    }
+    if (param->ndim != ndim) return TENSOR_ERR_SHAPE_MISMATCH;
+    for (i64 d = 0; d < ndim; ++d) {
+        if (param->shape[d] != shape[d]) return TENSOR_ERR_SHAPE_MISMATCH;
+    }
+    if (param->numel != numel) return TENSOR_ERR_SHAPE_MISMATCH;
+
+    bool contiguous = false;
+    TensorStatus status = tensor_is_contiguous(param, &contiguous);
+    if (status != TENSOR_OK) return status;
+    if (!contiguous) return TENSOR_ERR_NOT_CONTIGUOUS;
+    if (param->numel > 0 && !param->storage->data_ptr) return TENSOR_ERR_NULL_PTR;
+    return TENSOR_OK;
+}
+
+TensorStatus tensor_layer_norm(Tensor **out, Tensor *a, i64 normalized_ndim,
+                               i64 *normalized_shape, Tensor *weight,
+                               Tensor *bias, float eps) {
+    if (!out) return TENSOR_ERR_NULL_PTR;
+    *out = NULL;
+    if (!a || !a->storage) return TENSOR_ERR_NULL_PTR;
+    if (!tensor_layer_norm_is_float_dtype(a->dtype)) return TENSOR_ERR_UNSUPPORTED;
+    if (normalized_ndim <= 0 || normalized_ndim > a->ndim || !normalized_shape) {
+        return TENSOR_ERR_INVALID_DIM;
+    }
+
+    size_t norm_size = 1;
+    i64 first_norm_dim = a->ndim - normalized_ndim;
+    for (i64 d = 0; d < normalized_ndim; ++d) {
+        if (normalized_shape[d] <= 0) return TENSOR_ERR_INVALID_DIM;
+        if (a->shape[first_norm_dim + d] != normalized_shape[d]) {
+            return TENSOR_ERR_SHAPE_MISMATCH;
+        }
+        if ((size_t)normalized_shape[d] > SIZE_MAX / norm_size) {
+            return TENSOR_ERR_INVALID_DIM;
+        }
+        norm_size *= (size_t)normalized_shape[d];
+    }
+
+    bool a_contiguous = false;
+    TensorStatus status = tensor_is_contiguous(a, &a_contiguous);
+    if (status != TENSOR_OK) return status;
+    if (!a_contiguous) return TENSOR_ERR_NOT_CONTIGUOUS;
+
+    status = tensor_layer_norm_check_affine(weight, "weight", normalized_ndim,
+                                            normalized_shape, norm_size, a);
+    if (status != TENSOR_OK) return status;
+    status = tensor_layer_norm_check_affine(bias, "bias", normalized_ndim,
+                                            normalized_shape, norm_size, a);
+    if (status != TENSOR_OK) return status;
+
+    size_t ele_size = dtype_size(a->dtype);
+    if (ele_size == 0) return TENSOR_ERR_UNSUPPORTED;
+    if (a->numel > 0 && !a->storage->data_ptr) return TENSOR_ERR_NULL_PTR;
+
+    Tensor *result = NULL;
+    status = tensor_create(&result, a->dtype, a->ndim, a->shape, a->device.type);
+    if (status != TENSOR_OK) return status;
+
+    if (result->numel == 0) {
+        *out = result;
+        return TENSOR_OK;
+    }
+    if (!result->storage || !result->storage->data_ptr) {
+        tensor_free(result);
+        return TENSOR_ERR_NULL_PTR;
+    }
+
+    i64 groups = (i64)(a->numel / norm_size);
+    switch (a->device.type) {
+        case CPU:
+            status = tensor_layer_norm_cpu_op(result, a, weight, bias, groups, (i64)norm_size, eps);
+            break;
+        case CUDA:
+            status = tensor_layer_norm_gpu_op(result, a, weight, bias, groups, (i64)norm_size, eps);
+            break;
+        default:
+            status = TENSOR_ERR_UNSUPPORTED;
+            break;
+    }
+
+    if (status != TENSOR_OK) {
+        tensor_free(result);
+        return status;
+    }
+
+    *out = result;
+    return TENSOR_OK;
+}

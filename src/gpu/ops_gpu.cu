@@ -412,6 +412,78 @@ __global__ void softmax_bf16_kernel(const u16 *a, u16 *out,
     }
 }
 
+__global__ void layer_norm_float32_kernel(const float *a, const float *w, const float *b,
+                                          float *out, size_t groups, size_t norm_size,
+                                          float eps) {
+    size_t g = (size_t)blockIdx.x * blockDim.x + threadIdx.x;
+    if (g >= groups) return;
+    size_t base = g * norm_size;
+    float mean = 0.0f;
+    for (size_t i = 0; i < norm_size; ++i) mean += a[base + i];
+    mean /= (float)norm_size;
+    float var = 0.0f;
+    for (size_t i = 0; i < norm_size; ++i) {
+        float d = a[base + i] - mean;
+        var += d * d;
+    }
+    var /= (float)norm_size;
+    float inv_std = rsqrtf(var + eps);
+    for (size_t i = 0; i < norm_size; ++i) {
+        float v = (a[base + i] - mean) * inv_std;
+        if (w) v *= w[i];
+        if (b) v += b[i];
+        out[base + i] = v;
+    }
+}
+
+__global__ void layer_norm_f16_kernel(const u16 *a, const u16 *w, const u16 *b,
+                                      u16 *out, size_t groups, size_t norm_size,
+                                      float eps) {
+    size_t g = (size_t)blockIdx.x * blockDim.x + threadIdx.x;
+    if (g >= groups) return;
+    size_t base = g * norm_size;
+    float mean = 0.0f;
+    for (size_t i = 0; i < norm_size; ++i) mean += gpu_f16_to_float(a[base + i]);
+    mean /= (float)norm_size;
+    float var = 0.0f;
+    for (size_t i = 0; i < norm_size; ++i) {
+        float d = gpu_f16_to_float(a[base + i]) - mean;
+        var += d * d;
+    }
+    var /= (float)norm_size;
+    float inv_std = rsqrtf(var + eps);
+    for (size_t i = 0; i < norm_size; ++i) {
+        float v = (gpu_f16_to_float(a[base + i]) - mean) * inv_std;
+        if (w) v *= gpu_f16_to_float(w[i]);
+        if (b) v += gpu_f16_to_float(b[i]);
+        out[base + i] = gpu_float_to_f16(v);
+    }
+}
+
+__global__ void layer_norm_bf16_kernel(const u16 *a, const u16 *w, const u16 *b,
+                                       u16 *out, size_t groups, size_t norm_size,
+                                       float eps) {
+    size_t g = (size_t)blockIdx.x * blockDim.x + threadIdx.x;
+    if (g >= groups) return;
+    size_t base = g * norm_size;
+    float mean = 0.0f;
+    for (size_t i = 0; i < norm_size; ++i) mean += gpu_bf16_to_float(a[base + i]);
+    mean /= (float)norm_size;
+    float var = 0.0f;
+    for (size_t i = 0; i < norm_size; ++i) {
+        float d = gpu_bf16_to_float(a[base + i]) - mean;
+        var += d * d;
+    }
+    var /= (float)norm_size;
+    float inv_std = rsqrtf(var + eps);
+    for (size_t i = 0; i < norm_size; ++i) {
+        float v = (gpu_bf16_to_float(a[base + i]) - mean) * inv_std;
+        if (w) v *= gpu_bf16_to_float(w[i]);
+        if (b) v += gpu_bf16_to_float(b[i]);
+        out[base + i] = gpu_float_to_bf16(v);
+    }
+}
+
 __global__ void matmat_float32_kernel(const float *a, const float *b, float *out,
                                       size_t M, size_t K, size_t N) {
     size_t idx = (size_t)blockIdx.x * blockDim.x + threadIdx.x;
@@ -862,6 +934,67 @@ TensorStatus tensor_softmax_gpu_op(Tensor *result, Tensor *a, i64 axis) {
     return TENSOR_OK;
 }
 
+
+#ifdef __cplusplus
+extern "C"
+#endif
+TensorStatus tensor_layer_norm_gpu_op(Tensor *result, Tensor *a, Tensor *weight, Tensor *bias,
+                                      i64 groups, i64 norm_size, float eps) {
+    if (!result || !a || !result->storage || !a->storage) return TENSOR_ERR_NULL_PTR;
+    if (a->device.type != CUDA || result->device.type != CUDA) return TENSOR_ERR_UNSUPPORTED;
+    if (result->dtype != a->dtype) return TENSOR_ERR_DTYPE_MISMATCH;
+    if (groups < 0 || norm_size <= 0) return TENSOR_ERR_INVALID_DIM;
+    if ((size_t)groups * (size_t)norm_size != a->numel) return TENSOR_ERR_SHAPE_MISMATCH;
+    if (result->numel != a->numel) return TENSOR_ERR_SHAPE_MISMATCH;
+    if (a->dtype != FLOAT32 && a->dtype != FLOAT16 && a->dtype != BFLOAT16) {
+        return TENSOR_ERR_UNSUPPORTED;
+    }
+
+    size_t ele_size = dtype_size(a->dtype);
+    if (ele_size == 0) return TENSOR_ERR_UNSUPPORTED;
+    if (a->numel == 0) return TENSOR_OK;
+    if (!a->storage->data_ptr || !result->storage->data_ptr) return TENSOR_ERR_NULL_PTR;
+    if (weight && (!weight->storage || !weight->storage->data_ptr)) return TENSOR_ERR_NULL_PTR;
+    if (bias && (!bias->storage || !bias->storage->data_ptr)) return TENSOR_ERR_NULL_PTR;
+
+    const char *a_data = (const char *)a->storage->data_ptr + a->offset * ele_size;
+    char *out_data = (char *)result->storage->data_ptr + result->offset * ele_size;
+    const char *w_data = weight
+        ? (const char *)weight->storage->data_ptr + weight->offset * ele_size
+        : NULL;
+    const char *b_data = bias
+        ? (const char *)bias->storage->data_ptr + bias->offset * ele_size
+        : NULL;
+
+    const size_t threads = 256;
+    const size_t blocks = ((size_t)groups + threads - 1) / threads;
+
+    switch (a->dtype) {
+        case FLOAT32:
+            layer_norm_float32_kernel<<<(unsigned int)blocks, (unsigned int)threads>>>(
+                (const float *)a_data, (const float *)w_data, (const float *)b_data,
+                (float *)out_data, (size_t)groups, (size_t)norm_size, eps);
+            break;
+        case FLOAT16:
+            layer_norm_f16_kernel<<<(unsigned int)blocks, (unsigned int)threads>>>(
+                (const u16 *)a_data, (const u16 *)w_data, (const u16 *)b_data,
+                (u16 *)out_data, (size_t)groups, (size_t)norm_size, eps);
+            break;
+        case BFLOAT16:
+            layer_norm_bf16_kernel<<<(unsigned int)blocks, (unsigned int)threads>>>(
+                (const u16 *)a_data, (const u16 *)w_data, (const u16 *)b_data,
+                (u16 *)out_data, (size_t)groups, (size_t)norm_size, eps);
+            break;
+        default:
+            return TENSOR_ERR_UNSUPPORTED;
+    }
+
+    cudaError_t err = cudaGetLastError();
+    if (err != cudaSuccess) {
+        return err == cudaErrorMemoryAllocation ? TENSOR_ERR_OUT_OF_MEMORY : TENSOR_ERR_UNSUPPORTED;
+    }
+    return TENSOR_OK;
+}
 
 #ifdef __cplusplus
 extern "C"

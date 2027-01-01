@@ -2397,6 +2397,274 @@ MU_TEST(test_tensor_leaky_relu_cuda) {
     }
 }
 
+MU_TEST(test_tensor_layer_norm) {
+    i64 shape[] = {2, 3};
+    i64 values[] = {1, 2, 3, 4, 5, 6};
+    i64 norm_shape[] = {3};
+    Tensor *a = make_filled(FLOAT32, 2, shape, values, 6);
+    mu_check(a != NULL);
+
+    Tensor *out = NULL;
+    mu_assert_int_eq(TENSOR_OK, tensor_layer_norm(&out, a, 1, norm_shape, NULL, NULL, 1e-5f));
+    mu_check(out != NULL);
+    mu_assert_int_eq(FLOAT32, (int)out->dtype);
+    mu_assert_int_eq(2, (int)out->shape[0]);
+    mu_assert_int_eq(3, (int)out->shape[1]);
+
+    float inv_std = 1.0f / sqrtf(2.0f / 3.0f + 1e-5f);
+    float expected[] = {-inv_std, 0.0f, inv_std, -inv_std, 0.0f, inv_std};
+    float *data = (float *)out->storage->data_ptr;
+    for (i32 i = 0; i < 6; ++i) {
+        mu_check(fabsf(data[i] - expected[i]) < 1e-5f);
+    }
+
+    float *in = (float *)a->storage->data_ptr;
+    for (i32 i = 0; i < 6; ++i) mu_assert_double_eq((double)values[i], (double)in[i]);
+
+    tensor_free(out);
+    out = NULL;
+
+    i64 w_values[] = {1, 2, 3};
+    i64 b_values[] = {0, 1, 2};
+    Tensor *w = make_filled(FLOAT32, 1, norm_shape, w_values, 3);
+    Tensor *b = make_filled(FLOAT32, 1, norm_shape, b_values, 3);
+    mu_check(w != NULL);
+    mu_check(b != NULL);
+    mu_assert_int_eq(TENSOR_OK,
+                     tensor_layer_norm(&out, a, 1, norm_shape, w, b, 1e-5f));
+    mu_check(out != NULL);
+    data = (float *)out->storage->data_ptr;
+    float expected_affine[] = {
+        -inv_std + 0.0f, 0.0f * 2.0f + 1.0f, inv_std * 3.0f + 2.0f,
+        -inv_std + 0.0f, 0.0f * 2.0f + 1.0f, inv_std * 3.0f + 2.0f,
+    };
+    for (i32 i = 0; i < 6; ++i) {
+        mu_check(fabsf(data[i] - expected_affine[i]) < 1e-5f);
+    }
+    tensor_free(out);
+    tensor_free(b);
+    tensor_free(w);
+    tensor_free(a);
+}
+
+MU_TEST(test_tensor_layer_norm_multidim) {
+    i64 shape[] = {2, 2, 3};
+    i64 values[] = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12};
+    i64 norm_shape[] = {2, 3};
+    Tensor *a = make_filled(FLOAT32, 3, shape, values, 12);
+    mu_check(a != NULL);
+
+    Tensor *out = NULL;
+    mu_assert_int_eq(TENSOR_OK, tensor_layer_norm(&out, a, 2, norm_shape, NULL, NULL, 1e-5f));
+    mu_check(out != NULL);
+    mu_assert_int_eq(12, (int)out->numel);
+
+    float *data = (float *)out->storage->data_ptr;
+    for (i32 g = 0; g < 2; ++g) {
+        float mean = 0.0f;
+        for (i32 i = 0; i < 6; ++i) mean += (float)values[g * 6 + i];
+        mean /= 6.0f;
+        float var = 0.0f;
+        for (i32 i = 0; i < 6; ++i) {
+            float d = (float)values[g * 6 + i] - mean;
+            var += d * d;
+        }
+        var /= 6.0f;
+        float inv_std = 1.0f / sqrtf(var + 1e-5f);
+        for (i32 i = 0; i < 6; ++i) {
+            float expected = ((float)values[g * 6 + i] - mean) * inv_std;
+            mu_check(fabsf(data[g * 6 + i] - expected) < 1e-5f);
+        }
+    }
+
+    tensor_free(out);
+    tensor_free(a);
+}
+
+MU_TEST(test_tensor_layer_norm_dtypes) {
+    i64 shape[] = {2, 3};
+    i64 values[] = {1, 2, 3, 4, 5, 6};
+    i64 norm_shape[] = {3};
+    DType dtypes[] = {FLOAT16, BFLOAT16};
+
+    for (size_t d = 0; d < sizeof(dtypes) / sizeof(dtypes[0]); ++d) {
+        DType dtype = dtypes[d];
+        Tensor *a = make_filled(dtype, 2, shape, values, 6);
+        mu_check(a != NULL);
+        Tensor *out = NULL;
+        mu_assert_int_eq(TENSOR_OK, tensor_layer_norm(&out, a, 1, norm_shape, NULL, NULL, 1e-5f));
+        mu_check(out != NULL);
+        mu_assert_int_eq((int)dtype, (int)out->dtype);
+
+        float inv_std = 1.0f / sqrtf(2.0f / 3.0f + 1e-5f);
+        float expected[] = {-inv_std, 0.0f, inv_std, -inv_std, 0.0f, inv_std};
+        for (i32 i = 0; i < 6; ++i) {
+            u16 raw = ((u16 *)out->storage->data_ptr)[i];
+            float actual = dtype == FLOAT16 ? f16_to_float(raw) : bf16_to_float(raw);
+            mu_check(fabsf(actual - expected[i]) <= 0.05f);
+        }
+        tensor_free(out);
+        tensor_free(a);
+    }
+}
+
+MU_TEST(test_tensor_layer_norm_errors) {
+    i64 shape[] = {2, 3};
+    i64 values[] = {1, 2, 3, 4, 5, 6};
+    i64 norm_shape[] = {3};
+    Tensor *a = make_filled(FLOAT32, 2, shape, values, 6);
+    mu_check(a != NULL);
+    Tensor *out = (Tensor *)0x1;
+
+    mu_assert_int_eq(TENSOR_ERR_NULL_PTR, tensor_layer_norm(NULL, a, 1, norm_shape, NULL, NULL, 1e-5f));
+    mu_assert_int_eq(TENSOR_ERR_NULL_PTR, tensor_layer_norm(&out, NULL, 1, norm_shape, NULL, NULL, 1e-5f));
+    mu_check(out == NULL);
+    out = (Tensor *)0x1;
+    mu_assert_int_eq(TENSOR_ERR_INVALID_DIM, tensor_layer_norm(&out, a, 0, norm_shape, NULL, NULL, 1e-5f));
+    mu_check(out == NULL);
+    out = (Tensor *)0x1;
+    mu_assert_int_eq(TENSOR_ERR_INVALID_DIM, tensor_layer_norm(&out, a, 3, norm_shape, NULL, NULL, 1e-5f));
+    mu_check(out == NULL);
+    out = (Tensor *)0x1;
+    i64 bad_shape[] = {4};
+    mu_assert_int_eq(TENSOR_ERR_SHAPE_MISMATCH, tensor_layer_norm(&out, a, 1, bad_shape, NULL, NULL, 1e-5f));
+    mu_check(out == NULL);
+
+    i64 two_shape[] = {2};
+    Tensor *bad_weight = make_filled(FLOAT32, 1, two_shape, (i64[]){1, 2}, 2);
+    mu_check(bad_weight != NULL);
+    out = (Tensor *)0x1;
+    mu_assert_int_eq(TENSOR_ERR_SHAPE_MISMATCH,
+                     tensor_layer_norm(&out, a, 1, norm_shape, bad_weight, NULL, 1e-5f));
+    mu_check(out == NULL);
+    tensor_free(bad_weight);
+
+    Tensor *half_weight = make_filled(FLOAT16, 1, norm_shape, values, 3);
+    mu_check(half_weight != NULL);
+    out = (Tensor *)0x1;
+    mu_assert_int_eq(TENSOR_ERR_DTYPE_MISMATCH,
+                     tensor_layer_norm(&out, a, 1, norm_shape, half_weight, NULL, 1e-5f));
+    mu_check(out == NULL);
+    tensor_free(half_weight);
+
+    i64 int_shape[] = {3};
+    Tensor *int_a = make_filled(INT32, 1, int_shape, values, 3);
+    mu_check(int_a != NULL);
+    out = (Tensor *)0x1;
+    mu_assert_int_eq(TENSOR_ERR_UNSUPPORTED,
+                     tensor_layer_norm(&out, int_a, 1, norm_shape, NULL, NULL, 1e-5f));
+    mu_check(out == NULL);
+    tensor_free(int_a);
+
+    i64 sq_shape[] = {2, 2};
+    i64 ns2[] = {2};
+    Tensor *sq = make_ones(FLOAT32, 2, sq_shape);
+    Tensor *t = make_transpose(sq, 0, 1);
+    mu_check(sq != NULL);
+    mu_check(t != NULL);
+    out = (Tensor *)0x1;
+    mu_assert_int_eq(TENSOR_ERR_NOT_CONTIGUOUS,
+                     tensor_layer_norm(&out, t, 1, ns2, NULL, NULL, 1e-5f));
+    mu_check(out == NULL);
+    tensor_free(t);
+    tensor_free(sq);
+
+    i64 empty_shape[] = {0, 3};
+    Tensor *empty = make_tensor(FLOAT32, 2, empty_shape);
+    mu_check(empty != NULL);
+    out = NULL;
+    mu_assert_int_eq(TENSOR_OK, tensor_layer_norm(&out, empty, 1, norm_shape, NULL, NULL, 1e-5f));
+    mu_check(out != NULL);
+    mu_assert_int_eq(0, (int)out->numel);
+    tensor_free(out);
+    tensor_free(empty);
+    tensor_free(a);
+}
+
+MU_TEST(test_tensor_layer_norm_cuda) {
+    i64 shape[] = {2, 3};
+    i64 values[] = {1, 2, 3, 4, 5, 6};
+    i64 norm_shape[] = {3};
+    DType dtypes[] = {FLOAT32, FLOAT16, BFLOAT16};
+    Device cuda = {CUDA, 0};
+    Device cpu_device = {CPU, 0};
+
+    for (size_t d = 0; d < sizeof(dtypes) / sizeof(dtypes[0]); ++d) {
+        DType dtype = dtypes[d];
+        Tensor *cpu = make_filled(dtype, 2, shape, values, 6);
+        mu_check(cpu != NULL);
+        Tensor *gpu = NULL;
+        mu_assert_int_eq(TENSOR_OK, tensor_to_device(&gpu, cpu, cuda));
+
+        Tensor *out = NULL;
+        mu_assert_int_eq(TENSOR_OK, tensor_layer_norm(&out, gpu, 1, norm_shape, NULL, NULL, 1e-5f));
+        mu_check(out != NULL);
+        mu_assert_int_eq(CUDA, (int)out->device.type);
+        mu_assert_int_eq((int)dtype, (int)out->dtype);
+
+        Tensor *back = NULL;
+        mu_assert_int_eq(TENSOR_OK, tensor_to_device(&back, out, cpu_device));
+        float inv_std = 1.0f / sqrtf(2.0f / 3.0f + 1e-5f);
+        float expected[] = {-inv_std, 0.0f, inv_std, -inv_std, 0.0f, inv_std};
+        for (i32 i = 0; i < 6; ++i) {
+            float actual;
+            if (dtype == FLOAT32) {
+                actual = ((float *)back->storage->data_ptr)[i];
+            } else {
+                u16 raw = ((u16 *)back->storage->data_ptr)[i];
+                actual = dtype == FLOAT16 ? f16_to_float(raw) : bf16_to_float(raw);
+            }
+            float tol = dtype == FLOAT32 ? 1e-5f : (dtype == FLOAT16 ? 0.05f : 0.1f);
+            mu_check(fabsf(actual - expected[i]) <= tol);
+        }
+        tensor_free(back);
+        tensor_free(out);
+        tensor_free(gpu);
+        tensor_free(cpu);
+    }
+
+    i64 w_values[] = {1, 2, 3};
+    i64 b_values[] = {0, 1, 2};
+    Tensor *a_cpu = make_filled(FLOAT32, 2, shape, values, 6);
+    Tensor *w_cpu = make_filled(FLOAT32, 1, norm_shape, w_values, 3);
+    Tensor *b_cpu = make_filled(FLOAT32, 1, norm_shape, b_values, 3);
+    mu_check(a_cpu != NULL && w_cpu != NULL && b_cpu != NULL);
+    Tensor *a_gpu = NULL;
+    Tensor *w_gpu = NULL;
+    Tensor *b_gpu = NULL;
+    mu_assert_int_eq(TENSOR_OK, tensor_to_device(&a_gpu, a_cpu, cuda));
+    mu_assert_int_eq(TENSOR_OK, tensor_to_device(&w_gpu, w_cpu, cuda));
+    mu_assert_int_eq(TENSOR_OK, tensor_to_device(&b_gpu, b_cpu, cuda));
+
+    Tensor *out = NULL;
+    mu_assert_int_eq(TENSOR_OK, tensor_layer_norm(&out, a_gpu, 1, norm_shape, w_gpu, b_gpu, 1e-5f));
+    mu_check(out != NULL);
+    Tensor *back = NULL;
+    mu_assert_int_eq(TENSOR_OK, tensor_to_device(&back, out, cpu_device));
+    float inv_std = 1.0f / sqrtf(2.0f / 3.0f + 1e-5f);
+    float expected_affine[] = {
+        -inv_std, 1.0f, inv_std * 3.0f + 2.0f,
+        -inv_std, 1.0f, inv_std * 3.0f + 2.0f,
+    };
+    for (i32 i = 0; i < 6; ++i) {
+        mu_check(fabsf(((float *)back->storage->data_ptr)[i] - expected_affine[i]) < 1e-5f);
+    }
+    tensor_free(back);
+    tensor_free(out);
+
+    out = (Tensor *)0x1;
+    mu_assert_int_eq(TENSOR_ERR_DEVICE_MISMATCH,
+                     tensor_layer_norm(&out, a_gpu, 1, norm_shape, w_cpu, NULL, 1e-5f));
+    mu_check(out == NULL);
+
+    tensor_free(b_gpu);
+    tensor_free(w_gpu);
+    tensor_free(a_gpu);
+    tensor_free(b_cpu);
+    tensor_free(w_cpu);
+    tensor_free(a_cpu);
+}
+
 MU_TEST_SUITE(test_suite) {
     MU_RUN_TEST(test_tensor_add_float32_1d);
     MU_RUN_TEST(test_tensor_sub_float32_2d);
@@ -2418,6 +2686,11 @@ MU_TEST_SUITE(test_suite) {
     MU_RUN_TEST(test_tensor_leaky_relu_dtypes);
     MU_RUN_TEST(test_tensor_leaky_relu_errors);
     MU_RUN_TEST(test_tensor_leaky_relu_cuda);
+    MU_RUN_TEST(test_tensor_layer_norm);
+    MU_RUN_TEST(test_tensor_layer_norm_multidim);
+    MU_RUN_TEST(test_tensor_layer_norm_dtypes);
+    MU_RUN_TEST(test_tensor_layer_norm_errors);
+    MU_RUN_TEST(test_tensor_layer_norm_cuda);
     MU_RUN_TEST(test_tensor_matmat_float32);
     MU_RUN_TEST(test_tensor_matmat_dtypes);
     MU_RUN_TEST(test_tensor_matmat_errors);
