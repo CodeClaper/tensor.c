@@ -621,6 +621,73 @@ TensorStatus tensor_relu_cpu_op(Tensor *result, Tensor *a) {
     return TENSOR_OK;
 }
 
+TensorStatus tensor_leaky_relu_cpu_op(Tensor *result, Tensor *a, float negative_slope) {
+    if (!result || !a || !result->storage || !a->storage) return TENSOR_ERR_NULL_PTR;
+    if (a->device.type != CPU || result->device.type != CPU) return TENSOR_ERR_UNSUPPORTED;
+    if (result->dtype != a->dtype) return TENSOR_ERR_DTYPE_MISMATCH;
+    if (result->numel != a->numel) return TENSOR_ERR_SHAPE_MISMATCH;
+
+    size_t ele_size = dtype_size(a->dtype);
+    if (ele_size == 0) return TENSOR_ERR_UNSUPPORTED;
+    if (a->dtype != FLOAT32 && a->dtype != FLOAT16 && a->dtype != BFLOAT16) {
+        return TENSOR_ERR_UNSUPPORTED;
+    }
+    if (a->numel == 0) return TENSOR_OK;
+    if (!a->storage->data_ptr || !result->storage->data_ptr) return TENSOR_ERR_NULL_PTR;
+
+    const char *a_data = (const char *)a->storage->data_ptr + a->offset * ele_size;
+    char *out_data = (char *)result->storage->data_ptr + result->offset * ele_size;
+
+    switch (a->dtype) {
+        case FLOAT32: {
+            const float *pa = (const float *)a_data;
+            float *pr = (float *)out_data;
+#if defined(__SSE2__)
+            const __m128 zero = _mm_setzero_ps();
+            const __m128 slope = _mm_set1_ps(negative_slope);
+            size_t i = 0;
+            for (; i + 4 <= result->numel; i += 4) {
+                __m128 va = _mm_loadu_ps(pa + i);
+                __m128 scaled = _mm_mul_ps(va, slope);
+                __m128 mask = _mm_cmpgt_ps(va, zero);
+                _mm_storeu_ps(pr + i, _mm_or_ps(_mm_and_ps(mask, va),
+                                                _mm_andnot_ps(mask, scaled)));
+            }
+            for (; i < result->numel; ++i) {
+                pr[i] = pa[i] > 0.0f ? pa[i] : pa[i] * negative_slope;
+            }
+#else
+            for (size_t i = 0; i < result->numel; ++i) {
+                pr[i] = pa[i] > 0.0f ? pa[i] : pa[i] * negative_slope;
+            }
+#endif
+            break;
+        }
+        case FLOAT16: {
+            const u16 *pa = (const u16 *)a_data;
+            u16 *pr = (u16 *)out_data;
+            for (size_t i = 0; i < result->numel; ++i) {
+                float v = f16_to_float(pa[i]);
+                pr[i] = float_to_f16(v > 0.0f ? v : v * negative_slope);
+            }
+            break;
+        }
+        case BFLOAT16: {
+            const u16 *pa = (const u16 *)a_data;
+            u16 *pr = (u16 *)out_data;
+            for (size_t i = 0; i < result->numel; ++i) {
+                float v = bf16_to_float(pa[i]);
+                pr[i] = float_to_bf16(v > 0.0f ? v : v * negative_slope);
+            }
+            break;
+        }
+        default:
+            return TENSOR_ERR_UNSUPPORTED;
+    }
+
+    return TENSOR_OK;
+}
+
 TensorStatus tensor_reduce_cpu_op(Tensor *result, Tensor *a, i64 axis, TensorOpKind op) {
     if (a->device.type != CPU) return TENSOR_ERR_UNSUPPORTED;
 

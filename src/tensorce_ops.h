@@ -14,6 +14,7 @@ TensorStatus tensor_sum(Tensor **out, Tensor *a, i32 dim);
 TensorStatus tensor_mean(Tensor **out, Tensor *a, i32 dim);
 TensorStatus tensor_softmax(Tensor **out, Tensor *a, i32 dim);
 TensorStatus tensor_relu(Tensor **out, Tensor *a, bool inplace);
+TensorStatus tensor_leaky_relu(Tensor **out, Tensor *a, float negative_slope, bool inplace);
 TensorStatus tensor_neg(Tensor **out, Tensor *a);
 TensorStatus tensor_exp(Tensor **out, Tensor *a);
 TensorStatus tensor_sqrt(Tensor **out, Tensor *a);

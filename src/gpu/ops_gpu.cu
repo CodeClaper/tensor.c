@@ -239,6 +239,30 @@ __global__ void relu_int_kernel(const T *a, T *out, size_t n) {
     out[i] = a[i] > (T)0 ? a[i] : (T)0;
 }
 
+__global__ void leaky_relu_float32_kernel(const float *a, float *out,
+                                          size_t n, float negative_slope) {
+    size_t i = (size_t)blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= n) return;
+    float v = a[i];
+    out[i] = v > 0.0f ? v : v * negative_slope;
+}
+
+__global__ void leaky_relu_f16_kernel(const u16 *a, u16 *out,
+                                      size_t n, float negative_slope) {
+    size_t i = (size_t)blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= n) return;
+    float v = gpu_f16_to_float(a[i]);
+    out[i] = gpu_float_to_f16(v > 0.0f ? v : v * negative_slope);
+}
+
+__global__ void leaky_relu_bf16_kernel(const u16 *a, u16 *out,
+                                       size_t n, float negative_slope) {
+    size_t i = (size_t)blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= n) return;
+    float v = gpu_bf16_to_float(a[i]);
+    out[i] = gpu_float_to_bf16(v > 0.0f ? v : v * negative_slope);
+}
+
 
 __global__ void reduce_float32_kernel(const float *a, float *out,
                                       size_t out_numel, size_t reduce,
@@ -669,6 +693,54 @@ TensorStatus tensor_relu_gpu_op(Tensor *result, Tensor *a) {
         case INT8:
             relu_int_kernel<i8><<<(unsigned int)blocks, (unsigned int)threads>>>(
                 (const i8 *)a_data, (i8 *)out_data, n);
+            break;
+        default:
+            return TENSOR_ERR_UNSUPPORTED;
+    }
+
+    cudaError_t err = cudaGetLastError();
+    if (err != cudaSuccess) {
+        return err == cudaErrorMemoryAllocation ? TENSOR_ERR_OUT_OF_MEMORY : TENSOR_ERR_UNSUPPORTED;
+    }
+    return TENSOR_OK;
+}
+
+#ifdef __cplusplus
+extern "C"
+#endif
+TensorStatus tensor_leaky_relu_gpu_op(Tensor *result, Tensor *a, float negative_slope) {
+    if (!result || !a || !result->storage || !a->storage) return TENSOR_ERR_NULL_PTR;
+    if (a->device.type != CUDA || result->device.type != CUDA) return TENSOR_ERR_UNSUPPORTED;
+    if (result->dtype != a->dtype) return TENSOR_ERR_DTYPE_MISMATCH;
+    if (result->numel != a->numel) return TENSOR_ERR_SHAPE_MISMATCH;
+
+    size_t ele_size = dtype_size(a->dtype);
+    if (ele_size == 0) return TENSOR_ERR_UNSUPPORTED;
+    if (a->dtype != FLOAT32 && a->dtype != FLOAT16 && a->dtype != BFLOAT16) {
+        return TENSOR_ERR_UNSUPPORTED;
+    }
+    if (a->numel == 0) return TENSOR_OK;
+    if (!a->storage->data_ptr || !result->storage->data_ptr) return TENSOR_ERR_NULL_PTR;
+
+    const char *a_data = (const char *)a->storage->data_ptr + a->offset * ele_size;
+    char *out_data = (char *)result->storage->data_ptr + result->offset * ele_size;
+
+    const size_t n = result->numel;
+    const size_t threads = 256;
+    const size_t blocks = (n + threads - 1) / threads;
+
+    switch (a->dtype) {
+        case FLOAT32:
+            leaky_relu_float32_kernel<<<(unsigned int)blocks, (unsigned int)threads>>>(
+                (const float *)a_data, (float *)out_data, n, negative_slope);
+            break;
+        case FLOAT16:
+            leaky_relu_f16_kernel<<<(unsigned int)blocks, (unsigned int)threads>>>(
+                (const u16 *)a_data, (u16 *)out_data, n, negative_slope);
+            break;
+        case BFLOAT16:
+            leaky_relu_bf16_kernel<<<(unsigned int)blocks, (unsigned int)threads>>>(
+                (const u16 *)a_data, (u16 *)out_data, n, negative_slope);
             break;
         default:
             return TENSOR_ERR_UNSUPPORTED;
