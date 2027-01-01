@@ -951,7 +951,7 @@ TensorStatus tensor_softmax_gpu_op(Tensor *result, Tensor *a, i64 axis) {
     if (result->numel == 0) return TENSOR_OK;
 
     const char *a_data = (const char *)a->storage->data_ptr + a->offset * ele_size;
-    char *out_data = (char *)result->storage->data_ptr;
+    char *out_data = (char *)result->storage->data_ptr + result->offset * ele_size;
 
     size_t outer = 1;
     size_t reduce = (size_t)a->shape[axis];
